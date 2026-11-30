@@ -27,7 +27,7 @@
   }
 
   let {
-    value, title = "Edit Text", placeholder = "", saveLabel = "Done",
+    value, title = "编辑文本", placeholder = "", saveLabel = "完成",
     onpaste, attachments, onsave, oncancel,
   }: Props = $props();
 
@@ -92,7 +92,7 @@
   <div class="bg-card flex h-full w-full flex-col sm:h-[80vh] sm:max-h-full sm:max-w-4xl sm:rounded-lg sm:border sm:shadow-xl">
     <div class="flex shrink-0 items-center justify-between border-b px-4 py-3">
       <h3 class="pb-0 font-medium">{title}</h3>
-      <Button variant="ghost" size="icon-sm" onclick={oncancel} title="Close">
+      <Button variant="ghost" size="icon-sm" onclick={oncancel} title="关闭">
         <X />
       </Button>
     </div>
@@ -112,7 +112,7 @@
       />
     </div>
     <div class="flex shrink-0 justify-end gap-2 border-t p-3 sm:p-4">
-      <Button variant="outline" onclick={oncancel}>Cancel</Button>
+      <Button variant="outline" onclick={oncancel}>取消</Button>
       <Button onclick={save}>{saveLabel}</Button>
     </div>
   </div>

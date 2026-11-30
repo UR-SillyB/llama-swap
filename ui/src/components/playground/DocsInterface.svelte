@@ -498,23 +498,23 @@
       <HistoryMenu {history} disabled={isStreaming} onSelect={selectHistory} onCleared={conversation.detach} />
       <ModelSelector
         bind:value={$selectedModelStore}
-        placeholder="Select a tool-capable model..."
+        placeholder="选择支持工具调用的模型..."
         disabled={isStreaming}
         match={{ capabilities: ["function_calling"] }}
       />
-      <Button variant="outline" class="shrink-0" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="New chat">
+      <Button variant="outline" class="shrink-0" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="新建对话">
         <SquarePen />
-        <span class="hidden sm:inline">New Chat</span>
+        <span class="hidden sm:inline">新对话</span>
       </Button>
     </div>
   </div>
 
   {#if !$hasListedModels}
-    <EmptyState message="No models configured. Add models to your configuration to start chatting." />
+    <EmptyState message="暂无可用模型，请先在配置中添加模型后再开始对话。" />
   {:else if toolsLoaded && toolDefs.length === 0}
     <EmptyState
       full
-      message="This server has no documentation indexed, so the docs tools are unavailable."
+      message="当前服务端未建立文档索引，因此文档检索工具暂不可用。"
     />
   {:else}
     <!-- Messages area -->
@@ -528,9 +528,9 @@
       {:else if messages.length === 0}
         <EmptyState full>
           <div class="w-full max-w-xl px-4 text-center">
-            <p class="text-foreground text-sm font-medium">Ask llama-swap about llama-swap</p>
+            <p class="text-foreground text-sm font-medium">向 llama-swap 助手咨询配置与使用问题</p>
             <p class="mt-1 text-sm">
-              Choose a topic below or ask a question to get started.
+              点击下方任意示例问题或直接输入你的疑问即可开始。
             </p>
             <div class="mt-4 flex flex-col gap-2">
               {#each suggestions as suggestion (suggestion.number)}
@@ -556,11 +556,11 @@
                 onclick={refreshSuggestions}
               >
                 <RefreshCw />
-                Refresh topics
+                换一批主题
               </Button>
             </div>
             {#if !$selectedModelStore}
-              <p class="mt-3 text-xs">Select a model to get started.</p>
+              <p class="mt-3 text-xs">请先在上方选择一个支持工具调用的模型。</p>
             {/if}
           </div>
         </EmptyState>
@@ -610,12 +610,9 @@
         <div class="mb-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
           <TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div class="min-w-0 flex-1">
-            The model described a tool call instead of making one. Recent llama-server
-            builds enable <code class="font-mono">--jinja</code> by default, but older ones
-            need it added explicitly. See the
-            <span class="font-mono">guides/model-runtime/writing-cmd</span> guide — ask about it here.
+            模型直接用文字描述了工具调用而未实际触发。较新的 llama-server 默认启用 <code class="font-mono">--jinja</code>，但旧版本需要手动添加该参数。详情请参考 <span class="font-mono">guides/model-runtime/writing-cmd</span> 指南（可直接在此提问）。
           </div>
-          <Button variant="ghost" size="icon-sm" onclick={() => (showJinjaHint = false)} title="Dismiss">
+          <Button variant="ghost" size="icon-sm" onclick={() => (showJinjaHint = false)} title="关闭提示">
             <X class="size-3" />
           </Button>
         </div>
@@ -624,7 +621,7 @@
       <ChatComposer
         bind:ref={inputRef}
         bind:value={userInput}
-        placeholder="Ask about llama-swap..."
+        placeholder="咨询关于 llama-swap 的任何问题..."
         onkeydown={handleKeyDown}
         disabled={isStreaming || conversation.loading || !$selectedModelStore}
         streaming={isStreaming}

@@ -195,7 +195,7 @@
         pre.setAttribute('data-copy-btn', 'true');
         const btn = document.createElement('button');
         btn.className = 'code-copy-btn';
-        btn.title = 'Copy code';
+        btn.title = '复制代码';
         btn.innerHTML = COPY_SVG;
         btn.addEventListener('click', async () => {
           const text = pre.querySelector('code')?.textContent ?? pre.textContent ?? '';
@@ -230,18 +230,18 @@
             aria-expanded={showReasoning}
           >
             <Brain class="size-3.5 shrink-0" />
-            <span class="font-medium">Reasoning</span>
+            <span class="font-medium">思考过程</span>
             {#if stats?.reasoning}
               <MessageStats phase={stats.reasoning} kind="reasoning" />
             {:else}
               <span>
-                {reasoning_content.length} chars{#if !isReasoning && reasoningTimeMs > 0}, {formatDuration(reasoningTimeMs, { precision: 1, subSecondMs: true })}{/if}
+                {reasoning_content.length} 字符{#if !isReasoning && reasoningTimeMs > 0}，{formatDuration(reasoningTimeMs, { precision: 1, subSecondMs: true })}{/if}
               </span>
             {/if}
             {#if isReasoning}
               <span class="flex items-center gap-1">
                 <span class="bg-primary h-1.5 w-1.5 animate-pulse rounded-full"></span>
-                thinking…
+                正在思考…
               </span>
             {/if}
             {#if showReasoning}
@@ -266,7 +266,7 @@
             >
               <img
                 src={imageUrl}
-                alt="Image {idx + 1}"
+                alt="图片 {idx + 1}"
                 class="max-h-64"
               />
             </button>
@@ -315,13 +315,13 @@
                   size="icon-xs"
                   class="text-muted-foreground"
                   onclick={onRegenerate}
-                  title={interrupted ? "Retry" : "Regenerate response"}
+                  title={interrupted ? "重试" : "重新生成回复"}
                 >
                   <RefreshCw />
                 </Button>
               {/if}
               {#if interrupted === "cancelled"}
-                <span class="text-muted-foreground px-1 text-xs">Cancelled</span>
+                <span class="text-muted-foreground px-1 text-xs">已取消</span>
               {/if}
               {#if hasMessageText}
                 <Button
@@ -329,7 +329,7 @@
                   size="icon-xs"
                   class="text-muted-foreground"
                   onclick={copyToClipboard}
-                  title={copied ? "Copied!" : "Copy to clipboard"}
+                  title={copied ? "已复制!" : "复制到剪贴板"}
                 >
                   {#if copied}
                     <Check class="text-success" />
@@ -342,7 +342,7 @@
                   size="icon-xs"
                   class={showRaw ? "text-primary" : "text-muted-foreground"}
                   onclick={() => showRaw = !showRaw}
-                  title={showRaw ? "Show rendered" : "Show raw"}
+                  title={showRaw ? "显示渲染结果" : "显示原文"}
                 >
                   <Code />
                 </Button>
@@ -353,7 +353,7 @@
             <button
               class="text-muted-foreground hover:text-foreground ml-auto inline-flex items-center gap-1 rounded-md px-1 py-0.5 transition-colors"
               onclick={() => statsExpanded = !statsExpanded}
-              title={statsExpanded ? "Hide detailed stats" : "Show detailed stats"}
+              title={statsExpanded ? "隐藏详细统计" : "查看详细统计"}
               aria-expanded={statsExpanded}
             >
               {#if statsExpanded}
@@ -376,13 +376,13 @@
         <div class="flex w-full flex-col gap-2">
           <Textarea class="resize-none" rows={3} bind:value={editContent} onkeydown={handleKeyDown} />
           <div class="flex justify-end gap-1">
-            <Button variant="ghost" size="sm" onclick={cancelEdit} title="Cancel">
+            <Button variant="ghost" size="sm" onclick={cancelEdit} title="取消">
               <X />
-              Cancel
+              取消
             </Button>
-            <Button size="sm" onclick={saveEdit} title="Save and resend">
+            <Button size="sm" onclick={saveEdit} title="保存并重新发送">
               <Save />
-              Send
+              发送
             </Button>
           </div>
         </div>
@@ -426,7 +426,7 @@
                 size="icon-xs"
                 class="text-muted-foreground"
                 onclick={copyToClipboard}
-                title={copied ? "Copied!" : "Copy to clipboard"}
+                title={copied ? "已复制!" : "复制到剪贴板"}
               >
                 {#if copied}
                   <Check class="text-success" />
@@ -436,7 +436,7 @@
               </Button>
             {/if}
             {#if canEdit}
-              <Button variant="ghost" size="icon-xs" class="text-muted-foreground" onclick={startEdit} title="Edit message">
+              <Button variant="ghost" size="icon-xs" class="text-muted-foreground" onclick={startEdit} title="编辑消息">
                 <Pencil />
               </Button>
             {/if}
@@ -450,8 +450,8 @@
 {#if showEditDialog}
   <TextEditDialog
     value={textContent}
-    title="Edit message"
-    saveLabel="Send"
+    title="编辑消息"
+    saveLabel="发送"
     onsave={saveDialogEdit}
     oncancel={() => (showEditDialog = false)}
   />
@@ -469,7 +469,7 @@
     <button
       class="absolute right-4 top-4 rounded-lg bg-white/10 p-2 text-white transition-colors hover:bg-white/20"
       onclick={() => closeModal()}
-      title="Close"
+      title="关闭"
     >
       <X class="size-6" />
     </button>

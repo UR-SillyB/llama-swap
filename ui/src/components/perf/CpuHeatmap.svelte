@@ -108,7 +108,7 @@
   bind:clientWidth={width}
   style:height="{height}px"
   role="img"
-  aria-label="CPU utilization per core over time"
+  aria-label="各核心 CPU 利用率热力图"
   onpointermove={onMove}
   onpointerleave={() => {
     hoverTime.set(null);

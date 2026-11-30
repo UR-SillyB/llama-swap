@@ -38,7 +38,7 @@
     {#if waiting}
       <span class="flex items-center gap-1" title={DETAIL_TOOLTIP.waiting}>
         <span class="bg-primary h-1.5 w-1.5 animate-pulse rounded-full"></span>
-        processing prompt…
+        正在处理提示词…
       </span>
     {/if}
     {#if showLabel}
@@ -53,7 +53,7 @@
     {#if cached}
       <span class="flex items-center gap-1" title={DETAIL_TOOLTIP.cached}>
         <Database class="size-3" />
-        {cached.toLocaleString()} cached
+        {cached.toLocaleString()} 缓存
       </span>
     {/if}
     {#if ms !== undefined}

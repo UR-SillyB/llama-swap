@@ -71,16 +71,16 @@
     {:else}
       <ChevronRight class="size-4 shrink-0" />
     {/if}
-    <span class="font-medium">Work</span>
+    <span class="font-medium">执行过程</span>
     <span class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
       {#if hasReasoningTokens}
-        {approximateReasoningTokens ? "~" : ""}{reasoningTokens.toLocaleString()} reasoning tokens
+        {approximateReasoningTokens ? "~" : ""}{reasoningTokens.toLocaleString()} 思考 Token
       {:else}
-        reasoning tokens unavailable
+        思考 Token 未上报
       {/if}
       ·
       {formatDuration(totalDurationMs, { precision: 1, subSecondMs: true })} ·
-      {toolCallCount} {toolCallCount === 1 ? "tool call" : "tool calls"}
+      {toolCallCount} 次工具调用
       {#if isWorking}
         <LoaderCircle class="size-3.5 shrink-0 animate-spin" />
       {/if}
@@ -104,12 +104,12 @@
                 <ChevronRight class="size-4 shrink-0" />
               {/if}
               <Brain class="size-4" />
-              <span class="font-medium">Reasoning</span>
+              <span class="font-medium">思考过程</span>
               {#if item.durationMs && !item.running}
                 <span class="text-muted-foreground">({formatDuration(item.durationMs, { precision: 1, subSecondMs: true })})</span>
               {/if}
               {#if item.running}
-                <span class="text-muted-foreground ml-auto">reasoning...</span>
+                <span class="text-muted-foreground ml-auto">正在思考...</span>
               {/if}
             </button>
             {#if expandedReasoning.has(idx)}

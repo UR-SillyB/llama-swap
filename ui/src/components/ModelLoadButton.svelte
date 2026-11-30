@@ -22,8 +22,8 @@
 <button
   type="button"
   class="text-muted-foreground hover:bg-accent hover:text-accent-foreground flex {btnSize} shrink-0 items-center justify-center disabled:opacity-50"
-  title={pausedLoad ? "Inference is paused" : model.state === "ready" ? "Unload" : $pendingLoads[model.id] ? "Cancel" : "Load"}
-  aria-label={model.state === "ready" ? "Unload model" : "Load model"}
+  title={pausedLoad ? "推理已暂停" : model.state === "ready" ? "卸载" : $pendingLoads[model.id] ? "取消" : "加载"}
+  aria-label={model.state === "ready" ? "卸载模型" : "加载模型"}
   disabled={busy || pausedLoad}
   onclick={() => onToggleLoad(model)}
 >

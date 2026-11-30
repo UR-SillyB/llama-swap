@@ -254,7 +254,7 @@
   <div class="shrink-0 flex flex-wrap gap-2 mb-4">
     <ModelSelector
       bind:value={$selectedModelStore}
-      placeholder="Select a rerank model..."
+      placeholder="选择重排模型..."
       disabled={isLoading}
       match={{ capabilities: ["reranker"] }}
     />
@@ -262,7 +262,7 @@
       <Input
         type="text"
         class="min-w-0 flex-1 basis-48"
-        placeholder="Query..."
+        placeholder="输入查询词 (Query)..."
         bind:value={query}
         disabled={isLoading}
         onkeydown={handleKeyDown}
@@ -276,13 +276,13 @@
       onValueChange={(v) => v && (v === "table" ? switchToTable() : switchToJson())}
       class="shrink-0"
     >
-      <ToggleGroup.Item value="table" disabled={isLoading}>Table</ToggleGroup.Item>
+      <ToggleGroup.Item value="table" disabled={isLoading}>表格</ToggleGroup.Item>
       <ToggleGroup.Item value="json" disabled={isLoading}>JSON</ToggleGroup.Item>
     </ToggleGroup.Root>
   </div>
 
   {#if !$hasListedModels}
-    <EmptyState message="No models configured. Add models to your configuration to use reranking." />
+    <EmptyState message="暂无可用模型，请先在配置中添加支持重排的模型。" />
   {:else if editorMode === "json"}
     <!-- JSON editor -->
     <div class="mb-4 flex min-h-0 flex-1 flex-col">
@@ -290,7 +290,7 @@
         class="w-full flex-1 resize-none font-mono text-sm"
         bind:value={jsonText}
         disabled={isLoading}
-        placeholder={'{\n  "query": "your search query",\n  "documents": [\n    "document one",\n    "document two"\n  ]\n}'}
+        placeholder={'{\n  "query": "查询问题",\n  "documents": [\n    "文档片段一",\n    "文档片段二"\n  ]\n}'}
         spellcheck={false}
       />
       {#if jsonError}
@@ -308,12 +308,12 @@
         </colgroup>
         <thead class="bg-card sticky top-0 border-b">
           <tr>
-            <th class="text-muted-foreground px-3 py-2 text-left text-sm font-medium">Document</th>
+            <th class="text-muted-foreground px-3 py-2 text-left text-sm font-medium">文档内容</th>
             <th
               class="text-muted-foreground hover:text-foreground cursor-pointer select-none px-3 py-2 text-right text-sm font-medium transition-colors"
               onclick={cycleSortOrder}
             >
-              Score{sortIndicator()}
+              相关度得分{sortIndicator()}
             </th>
             <th class="px-2 py-2"></th>
           </tr>
@@ -325,7 +325,7 @@
                 <Input
                   type="text"
                   class="border-0 focus-visible:ring-1 h-7 px-1 py-0.5 bg-transparent"
-                  placeholder={i === rows.length - 1 ? "Add document..." : "Document text..."}
+                  placeholder={i === rows.length - 1 ? "添加文档..." : "输入文档文本..."}
                   value={row.doc}
                   oninput={(e) => updateDoc(i, (e.target as HTMLInputElement).value)}
                   disabled={isLoading}
@@ -347,7 +347,7 @@
                   onclick={() => deleteRow(i)}
                   disabled={rows.length <= 1}
                   tabindex={-1}
-                  aria-label="Remove row"
+                  aria-label="删除行"
                 >
                   ×
                 </Button>
@@ -363,10 +363,10 @@
   {#if $hasListedModels}
     <div class="flex shrink-0 flex-wrap items-center gap-2">
       {#if isLoading}
-        <Button variant="destructive" onclick={cancel}>Cancel</Button>
+        <Button variant="destructive" onclick={cancel}>取消</Button>
       {:else}
-        <Button onclick={submit} disabled={!canSubmit}>Rerank</Button>
-        <Button variant="outline" onclick={clear} disabled={isCleared}>Clear</Button>
+        <Button onclick={submit} disabled={!canSubmit}>开始重排</Button>
+        <Button variant="outline" onclick={clear} disabled={isCleared}>清空</Button>
       {/if}
 
       {#if $error}

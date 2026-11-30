@@ -32,9 +32,9 @@
     <Tooltip.Trigger
       class="cursor-copy whitespace-nowrap font-mono text-primary hover:underline"
       onclick={copySource}
-      aria-label={copied ? "Copied full Tailcat caller ID" : "Copy full Tailcat caller ID"}
+      aria-label={copied ? "已复制完整 Tailcat 调用者 ID" : "复制完整 Tailcat 调用者 ID"}
     >
-      {copied ? "Copied!" : display}
+      {copied ? "已复制!" : display}
     </Tooltip.Trigger>
     <Tooltip.Content class="max-w-[32rem] break-all font-mono normal-case">
       {source}

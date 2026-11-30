@@ -26,13 +26,13 @@ export const MODEL_CLASS_ORDER: readonly ModelClass[] = [
 ];
 
 export const modelClassLabels: Record<ModelClass, string> = {
-  chat: "Chat",
-  image: "Image",
-  video: "Video",
-  audio: "Audio",
-  embed: "Embeddings",
-  rerank: "Rerank",
-  decisions: "Decisions",
+  chat: "对话",
+  image: "图像",
+  video: "视频",
+  audio: "音频",
+  embed: "向量",
+  rerank: "重排",
+  decisions: "决策",
 };
 
 type Classifiable = Pick<Model, "capabilities" | "modalities">;

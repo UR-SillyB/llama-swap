@@ -95,7 +95,7 @@
     onSortChange,
     title,
     compact = false,
-    emptyMessage = "No activity recorded",
+    emptyMessage = "暂无请求活动记录",
     cardClass = "",
     filters,
     onFiltersChange,
@@ -114,26 +114,26 @@
   function buildColumnMeta(withModel: boolean, withSource: boolean): ColMeta[] {
     const cols: ColMeta[] = [
       { id: "id", label: "ID", defaultVisible: true },
-      { id: "time", label: "Time", defaultVisible: true },
+      { id: "time", label: "时间", defaultVisible: true },
     ];
-    if (withSource) cols.push({ id: "src", label: "Source/Caller", defaultVisible: true });
-    if (withModel) cols.push({ id: "model", label: "Model", defaultVisible: true });
+    if (withSource) cols.push({ id: "src", label: "来源/调用方", defaultVisible: true });
+    if (withModel) cols.push({ id: "model", label: "模型", defaultVisible: true });
     cols.push(
-      { id: "task", label: "Task", defaultVisible: true },
-      { id: "req_path", label: "Path", defaultVisible: false },
-      { id: "resp_status_code", label: "Status", defaultVisible: true },
-      { id: "resp_content_type", label: "Content-Type", defaultVisible: false },
-      { id: "cached", label: "Cached", defaultVisible: true },
-      { id: "prompt", label: "Prompt", defaultVisible: true },
-      { id: "generated", label: "Generated", defaultVisible: true },
-      { id: "drafted", label: "Drafted", defaultVisible: false },
-      { id: "prompt_speed", label: "Prefill", defaultVisible: true },
-      { id: "gen_speed", label: "Decode", defaultVisible: true },
-      { id: "ttft", label: "TTFT", defaultVisible: true },
-      { id: "queue", label: "Queue", defaultVisible: true },
-      { id: "duration", label: "Duration", defaultVisible: true },
-      { id: "capture", label: "Capture", defaultVisible: true },
-      { id: "meta", label: "Meta", defaultVisible: false }
+      { id: "task", label: "任务", defaultVisible: true },
+      { id: "req_path", label: "路径", defaultVisible: false },
+      { id: "resp_status_code", label: "状态码", defaultVisible: true },
+      { id: "resp_content_type", label: "内容类型", defaultVisible: false },
+      { id: "cached", label: "缓存", defaultVisible: true },
+      { id: "prompt", label: "提示词", defaultVisible: true },
+      { id: "generated", label: "已生成", defaultVisible: true },
+      { id: "drafted", label: "草稿接受率", defaultVisible: false },
+      { id: "prompt_speed", label: "预填充", defaultVisible: true },
+      { id: "gen_speed", label: "解码", defaultVisible: true },
+      { id: "ttft", label: "首字延迟", defaultVisible: true },
+      { id: "queue", label: "排队耗时", defaultVisible: true },
+      { id: "duration", label: "总耗时", defaultVisible: true },
+      { id: "capture", label: "抓包", defaultVisible: true },
+      { id: "meta", label: "元数据", defaultVisible: false }
     );
     return cols;
   }
@@ -193,16 +193,16 @@
 
   function buildInflightColumnMeta(withModel: boolean): ColMeta[] {
     const cols: ColMeta[] = [
-      { id: "cancel", label: "Cancel", defaultVisible: true },
-      { id: "elapsed", label: "Elapsed", defaultVisible: true },
+      { id: "cancel", label: "操作", defaultVisible: true },
+      { id: "elapsed", label: "已耗时", defaultVisible: true },
     ];
-    if (withModel) cols.push({ id: "model", label: "Model", defaultVisible: true });
+    if (withModel) cols.push({ id: "model", label: "模型", defaultVisible: true });
     cols.push(
-      { id: "request", label: "Request", defaultVisible: true },
-      { id: "identity", label: "Address", defaultVisible: true },
-      { id: "user_agent", label: "User Agent", defaultVisible: true },
-      { id: "session_id", label: "Session ID", defaultVisible: true },
-      { id: "bytes_received", label: "Bytes Received", defaultVisible: true }
+      { id: "request", label: "请求", defaultVisible: true },
+      { id: "identity", label: "地址", defaultVisible: true },
+      { id: "user_agent", label: "User-Agent", defaultVisible: true },
+      { id: "session_id", label: "会话 ID", defaultVisible: true },
+      { id: "bytes_received", label: "已接收字节", defaultVisible: true }
     );
     return cols;
   }
@@ -391,7 +391,7 @@
       {
         id: "time",
         accessorKey: "timestamp",
-        header: "Time",
+        header: "时间",
         cell: ({ row }) => formatRelativeTime(row.original.timestamp),
       },
     ];
@@ -400,7 +400,7 @@
       cols.push({
         id: "src",
         accessorKey: "src",
-        header: "Source/Caller",
+        header: "来源/调用方",
         cell: ({ row }) => renderComponent(SourceCell, { source: row.original.src }),
       });
     }
@@ -409,7 +409,7 @@
       cols.push({
         id: "model",
         accessorKey: "model",
-        header: "Model",
+        header: "模型",
         cell: ({ row }) =>
           renderComponent(ModelLink, { model: row.original.model }),
       });
@@ -419,31 +419,31 @@
       {
         id: "task",
         accessorKey: "task",
-        header: "Task",
+        header: "任务",
         cell: ({ row }) => row.original.task || "-",
       },
       {
         id: "req_path",
         accessorKey: "req_path",
-        header: "Path",
+        header: "路径",
         cell: ({ row }) => row.original.req_path || "-",
       },
       {
         id: "resp_status_code",
         accessorKey: "resp_status_code",
-        header: "Status",
+        header: "状态码",
         cell: ({ row }) => String(row.original.resp_status_code || "-"),
       },
       {
         id: "resp_content_type",
         accessorKey: "resp_content_type",
-        header: "Content-Type",
+        header: "内容类型",
         cell: ({ row }) => row.original.resp_content_type || "-",
       },
       {
         id: "cached",
         accessorFn: (row) => row.tokens.cache_tokens,
-        header: () => renderComponent(HeaderLabel, { label: "Cached", tooltip: "prompt tokens from cache" }),
+        header: () => renderComponent(HeaderLabel, { label: "缓存", tooltip: "命中缓存的提示词 Token" }),
         cell: ({ row }) =>
           row.original.tokens.cache_tokens > 0
             ? row.original.tokens.cache_tokens.toLocaleString()
@@ -452,44 +452,44 @@
       {
         id: "prompt",
         accessorFn: (row) => row.tokens.input_tokens,
-        header: () => renderComponent(HeaderLabel, { label: "Prompt", tooltip: "whole prompt, cached tokens included" }),
+        header: () => renderComponent(HeaderLabel, { label: "提示词", tooltip: "完整提示词（包含缓存 Token）" }),
         cell: ({ row }) => row.original.tokens.input_tokens.toLocaleString(),
       },
       {
         id: "generated",
         accessorFn: (row) => row.tokens.output_tokens,
-        header: "Generated",
+        header: "已生成",
         cell: ({ row }) => row.original.tokens.output_tokens.toLocaleString(),
       },
       {
         id: "drafted",
         accessorFn: (row) => row.tokens.draft_tokens,
-        header: () => renderComponent(HeaderLabel, { label: "Drafted", tooltip: "acceptance rate (accepted/drafted)" }),
+        header: () => renderComponent(HeaderLabel, { label: "草稿接受率", tooltip: "投机解码接受率（已接受/总提议）" }),
         cell: ({ row }) =>
           formatDrafted(row.original.tokens.draft_tokens, row.original.tokens.draft_acc_tokens),
       },
       {
         id: "prompt_speed",
         accessorFn: (row) => row.tokens.prompt_per_second,
-        header: "Prefill",
+        header: "预填充",
         cell: ({ row }) => formatSpeed(row.original.tokens.prompt_per_second),
       },
       {
         id: "gen_speed",
         accessorFn: (row) => row.tokens.tokens_per_second,
-        header: "Decode",
+        header: "解码",
         cell: ({ row }) => formatSpeed(row.original.tokens.tokens_per_second),
       },
       {
         id: "ttft",
         accessorFn: (row) => row.ttft_ms ?? -1,
-        header: () => renderComponent(HeaderLabel, { label: "TTFT", tooltip: "Time to first token" }),
+        header: () => renderComponent(HeaderLabel, { label: "首字延迟", tooltip: "从请求发起至首个输出 Token 的耗时 (TTFT)" }),
         cell: ({ row }) => (row.original.ttft_ms && row.original.ttft_ms > 0 ? formatDuration(row.original.ttft_ms) : "-"),
       },
       {
         id: "queue",
         accessorFn: (row) => row.queue_ms ?? 0,
-        header: () => renderComponent(HeaderLabel, { label: "Queue", tooltip: "Queue & swap wait time (❄ = cold model load)" }),
+        header: () => renderComponent(HeaderLabel, { label: "排队耗时", tooltip: "排队与模型切换等待时间（❄ = 冷启动加载）" }),
         cell: ({ row }) => {
           const ms = row.original.queue_ms ?? 0;
           const base = ms > 0 ? formatDuration(ms) : "-";
@@ -499,12 +499,12 @@
       {
         id: "duration",
         accessorKey: "duration_ms",
-        header: "Duration",
+        header: "总耗时",
         cell: ({ row }) => formatDuration(row.original.duration_ms),
       },
       {
         id: "capture",
-        header: "Capture",
+        header: "抓包",
         enableSorting: false,
         cell: ({ row }) =>
           renderComponent(ViewCaptureButton, {
@@ -515,7 +515,7 @@
       },
       {
         id: "meta",
-        header: "Meta",
+        header: "元数据",
         enableSorting: false,
         cell: ({ row }) =>
           renderComponent(MetaCell, { metadata: row.original.metadata }),
@@ -741,9 +741,9 @@
 {#if showInflight}
 <Card.Root class="relative p-3">
   <div class="flex items-center gap-2 pr-16 text-sm">
-    <span class="text-muted-foreground text-xs uppercase tracking-wider">In-flight Requests</span>
+    <span class="text-muted-foreground text-xs uppercase tracking-wider">进行中的请求</span>
     <span>
-      <span class="font-semibold">{inflightRequests.length}</span> active
+      <span class="font-semibold">{inflightRequests.length}</span> 个活跃
     </span>
   </div>
 
@@ -751,13 +751,13 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
         class="text-muted-foreground hover:bg-muted inline-flex size-6 items-center justify-center rounded-full"
-        title="Select in-flight columns"
+        title="选择进行中请求列"
       >
         <Columns3 class="size-4" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
         <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
-          Columns <span class="text-[10px] normal-case tracking-normal">(drag to reorder)</span>
+          显示列 <span class="text-[10px] normal-case tracking-normal">(拖拽排序)</span>
         </DropdownMenu.Label>
         {#each inflightColumnOrder as columnId (columnId)}
           <div
@@ -765,7 +765,7 @@
             draggable="true"
             role="button"
             tabindex="-1"
-            aria-label="Drag to reorder {inflightColumnLabelMap[columnId] ?? columnId}"
+            aria-label="拖拽排序 {inflightColumnLabelMap[columnId] ?? columnId}"
             ondragstart={(event) => handleInflightColDragStart(event, columnId)}
             ondragover={(event) => handleInflightColDragOver(event, columnId)}
             ondrop={handleInflightColDrop}
@@ -790,7 +790,7 @@
       size="icon-xs"
       class="text-muted-foreground rounded-full"
       onclick={() => setInflightOpen(!inflightOpen)}
-      title={inflightOpen ? "Hide in-flight requests" : "Show in-flight requests"}
+      title={inflightOpen ? "收起进行中请求" : "展开进行中请求"}
     >
       {#if inflightOpen}
         <X />
@@ -822,8 +822,8 @@
                       class="text-muted-foreground hover:text-destructive size-6"
                       onclick={() => cancelInflight(request.id)}
                       disabled={cancelingInflightIds.includes(request.id)}
-                      title="Cancel request"
-                      aria-label="Cancel inflight request"
+                      title="取消请求"
+                      aria-label="取消进行中的请求"
                     >
                       <CircleX class="size-4" />
                     </Button>
@@ -853,7 +853,7 @@
           {:else}
             <Table.Row>
               <Table.Cell colspan={Math.max(visibleInflightColumns.length, 1)} class="text-muted-foreground py-4 text-center text-sm">
-                No in-flight requests
+                暂无进行中的请求
               </Table.Cell>
             </Table.Row>
           {/each}
@@ -878,7 +878,7 @@
       <button
         type="button"
         class="hover:bg-muted inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)]"
-        title="Export as markdown"
+        title="导出表格"
         onclick={openExport}
       >
         <Download class="size-4" />
@@ -889,7 +889,7 @@
           class="hover:bg-muted relative inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] {filterOpen
             ? 'bg-muted'
             : ''}"
-          title={filterOpen ? "Hide filters" : "Show filters"}
+          title={filterOpen ? "隐藏筛选条件" : "显示筛选条件"}
           aria-expanded={filterOpen}
           onclick={() => setFilterOpen(!filterOpen)}
         >
@@ -905,13 +905,13 @@
       <DropdownMenu.Root>
         <DropdownMenu.Trigger
           class="hover:bg-muted inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)]"
-          title="Select columns"
+          title="选择显示列"
         >
           <Columns3 class="size-4" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
           <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
-            Columns <span class="text-[10px] normal-case tracking-normal">(drag to reorder)</span>
+            显示列 <span class="text-[10px] normal-case tracking-normal">(拖拽排序)</span>
           </DropdownMenu.Label>
           {#each menuColumnIds as columnId (columnId)}
             {@const column = table.getColumn(columnId)}
@@ -920,7 +920,7 @@
               draggable="true"
               role="button"
               tabindex="-1"
-              aria-label="Drag to reorder {columnLabelMap[columnId] ?? columnId}"
+              aria-label="拖拽排序 {columnLabelMap[columnId] ?? columnId}"
               ondragstart={(e) => handleColDragStart(e, columnId)}
               ondragover={(e) => handleColDragOver(e, columnId)}
               ondrop={handleColDrop}
@@ -1012,7 +1012,7 @@
     {#if showPagination && total > 0}
       <div class="flex items-center justify-between gap-2 border-t px-4 py-2 text-sm">
         <span class="text-muted-foreground text-xs">
-          Page {page} of {pageCount} · {total} total
+          第 {page} / {pageCount} 页 · 共 {total} 条
         </span>
         <div class="flex items-center gap-1">
           <Button
@@ -1020,7 +1020,7 @@
             size="icon-sm"
             onclick={() => setServerPage(1)}
             disabled={page <= 1}
-            title="First page"
+            title="第一页"
           >
             <ChevronsLeft />
           </Button>
@@ -1029,7 +1029,7 @@
             size="icon-sm"
             onclick={() => setServerPage(page - 1)}
             disabled={page <= 1}
-            title="Previous page"
+            title="上一页"
           >
             <ChevronLeft />
           </Button>
@@ -1049,7 +1049,7 @@
             size="icon-sm"
             onclick={() => setServerPage(page + 1)}
             disabled={page >= pageCount}
-            title="Next page"
+            title="下一页"
           >
             <ChevronRight />
           </Button>
@@ -1058,7 +1058,7 @@
             size="icon-sm"
             onclick={() => setServerPage(pageCount)}
             disabled={page >= pageCount}
-            title="Last page"
+            title="最后一页"
           >
             <ChevronsRight />
           </Button>

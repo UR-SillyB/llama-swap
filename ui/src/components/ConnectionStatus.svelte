@@ -13,7 +13,13 @@
     }
   });
 
-  let tooltipText = $derived(`Event Stream: ${$connectionState ?? "unknown"}`);
+  const stateLabels: Record<string, string> = {
+    connected: "已连接",
+    connecting: "连接中",
+    disconnected: "已断开",
+  };
+
+  let tooltipText = $derived(`事件流: ${stateLabels[$connectionState] ?? "未知"}`);
 </script>
 
 <div class="flex items-center" title={tooltipText}>

@@ -53,38 +53,38 @@
   };
 
   const routeTitles: Record<string, string> = {
-    "/": "Activity",
-    "/playground": "Playground",
-    "/help": "Help",
-    "/models": "Models",
-    "/activity": "Activity",
-    "/logs": "Logs",
-    "/settings": "Settings",
-    "/performance": "Performance",
-    "/hardware": "Hardware",
-    "/tailcat": "Tailcat",
+    "/": "请求活动",
+    "/playground": "在线测试",
+    "/help": "帮助",
+    "/models": "模型",
+    "/activity": "请求活动",
+    "/logs": "日志",
+    "/settings": "设置",
+    "/performance": "性能监控",
+    "/hardware": "硬件信息",
+    "/tailcat": "Tailcat 组网",
   };
 
   // The phone header is tight (sidebar button, title, profile picker), so the
   // Playground's tab picker there shows the tab name alone rather than the
   // full "Playground / Chat", which would truncate to nothing useful.
   let playgroundTabLabel = $derived(
-    playgroundTabs.find((t) => t.id === $selectedPlaygroundTab)?.label ?? "Playground"
+    playgroundTabs.find((t) => t.id === $selectedPlaygroundTab)?.label ?? "在线测试"
   );
 
   let sectionTitle = $derived.by(() => {
     if ($currentRoute === "/playground") {
       const tab = playgroundTabs.find((t) => t.id === $selectedPlaygroundTab);
-      return `Playground / ${tab?.label ?? ""}`;
+      return `在线测试 / ${tab?.label ?? ""}`;
     }
     if ($currentRoute.startsWith("/models/")) {
       const id = $currentRoute.slice("/models/".length);
-      return id ? `Models / ${decodeURIComponent(id)}` : "Models";
+      return id ? `模型 / ${decodeURIComponent(id)}` : "模型";
     }
     if ($currentRoute === "/models") {
-      return "Models";
+      return "模型";
     }
-    return routeTitles[$currentRoute] ?? "Activity";
+    return routeTitles[$currentRoute] ?? "请求活动";
   });
 
   // While inference is paused a banner is fixed across the top of the window.
@@ -178,7 +178,7 @@
     >
       <Pause class="size-4 shrink-0" />
       <span class="truncate">
-        Inference is paused.<span class="hidden sm:inline">{" "}All inference requests are rejected until you resume.</span>
+        推理已暂停。<span class="hidden sm:inline">{" "}在恢复之前将拒绝所有推理请求。</span>
       </span>
       <button
         type="button"
@@ -191,7 +191,7 @@
         {:else}
           <Play class="size-3" />
         {/if}
-        Resume
+        恢复推理
       </button>
     </div>
   {/if}
@@ -217,7 +217,7 @@
           <DropdownMenu.Root>
             <DropdownMenu.Trigger
               class="hover:bg-muted -mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-1 sm:hidden"
-              aria-label="Switch playground tab"
+              aria-label="切换测试标签页"
             >
               <span class="truncate text-sm font-semibold">{playgroundTabLabel}</span>
               <ChevronDown class="text-muted-foreground size-4 shrink-0" />
@@ -241,20 +241,20 @@
               href="https://github.com/mostlygeek/llama-swap/discussions/771"
               target="_blank"
               rel="noopener noreferrer"
-              title="Performance monitoring is experimental. Share feedback in discussion #771."
+              title="性能监控为实验性功能，欢迎在 GitHub 讨论 #771 反馈。"
               class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
             >
-              <FlaskConical class="size-3.5" aria-label="Experimental" />
+              <FlaskConical class="size-3.5" aria-label="实验性功能" />
               <!-- icon only on the narrowest screens, so the profile selector fits -->
               <span class="hidden min-[400px]:inline"
-                >Experimental<span class="hidden sm:inline">, please share feedback</span></span
+                >实验性<span class="hidden sm:inline">，欢迎反馈建议</span></span
               >
             </a>
           {/if}
         {/if}
         {#if $profiles.length > 0}
           <div class="ml-auto flex items-center gap-2">
-            <span class="text-muted-foreground hidden text-xs sm:inline">Profile</span>
+            <span class="text-muted-foreground hidden text-xs sm:inline">配置方案</span>
             <Select.Root
               type="single"
               value={$activeProfile ?? noProfileValue}
@@ -262,13 +262,13 @@
             >
               <Select.Trigger
                 class="w-40"
-                aria-label="Active profile"
+                aria-label="当前配置方案"
                 disabled={$pendingProfileSwitch !== undefined}
               >
-                {$activeProfile ?? "None"}
+                {$activeProfile ?? "无"}
               </Select.Trigger>
               <Select.Content>
-                <Select.Item value={noProfileValue}>None</Select.Item>
+                <Select.Item value={noProfileValue}>无</Select.Item>
                 {#each $profiles as profile (profile.id)}
                   <Select.Item value={profile.id}>{profile.id}</Select.Item>
                 {/each}

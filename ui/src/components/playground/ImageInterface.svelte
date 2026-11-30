@@ -175,7 +175,7 @@
   <div class="shrink-0 flex flex-wrap gap-2 mb-4">
     <ModelSelector
       bind:value={$selectedModelStore}
-      placeholder="Select an image model..."
+      placeholder="选择图像模型..."
       disabled={isGenerating}
       match={{ outputModalities: ["image"] }}
     />
@@ -200,20 +200,20 @@
       <Select.Trigger class="h-9 w-40">{$selectedSizeStore}</Select.Trigger>
       <Select.Content>
         <Select.Group>
-          <Select.Label>Square</Select.Label>
+          <Select.Label>正方形</Select.Label>
           <Select.Item value="512x512">512x512</Select.Item>
           <Select.Item value="1024x1024">1024x1024</Select.Item>
         </Select.Group>
         <Select.Separator />
         <Select.Group>
-          <Select.Label>Landscape</Select.Label>
+          <Select.Label>横图</Select.Label>
           <Select.Item value="1024x768">1024x768 (4:3)</Select.Item>
           <Select.Item value="1280x720">1280x720 (16:9)</Select.Item>
           <Select.Item value="1792x1024">1792x1024 (SDXL)</Select.Item>
         </Select.Group>
         <Select.Separator />
         <Select.Group>
-          <Select.Label>Portrait</Select.Label>
+          <Select.Label>竖图</Select.Label>
           <Select.Item value="768x1024">768x1024 (3:4)</Select.Item>
           <Select.Item value="720x1280">720x1280 (9:16)</Select.Item>
           <Select.Item value="1024x1792">1024x1792 (SDXL)</Select.Item>
@@ -223,7 +223,7 @@
 
     {#if isSdapi}
       <Button variant="outline" onclick={() => showSettings = true}>
-        Settings
+        参数设置
       </Button>
     {/if}
   </div>
@@ -233,12 +233,12 @@
     <Dialog.Root bind:open={showSettings}>
     <Dialog.Content class="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
       <Dialog.Header>
-        <Dialog.Title>Image Settings</Dialog.Title>
-        <Dialog.Description>Configure SDAPI generation parameters and LoRAs.</Dialog.Description>
+        <Dialog.Title>生图参数设置</Dialog.Title>
+        <Dialog.Description>配置 SDAPI 生成参数及 LoRA 权重。</Dialog.Description>
       </Dialog.Header>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-3">
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">Steps</span>
+          <span class="text-xs text-muted-foreground">步数 (Steps)</span>
           <Input
             type="number"
             class="h-8"
@@ -248,7 +248,7 @@
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">CFG Scale</span>
+          <span class="text-xs text-muted-foreground">引导系数 (CFG)</span>
           <Input
             type="number"
             class="h-8"
@@ -259,7 +259,7 @@
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">Seed (-1 = random)</span>
+          <span class="text-xs text-muted-foreground">种子 (-1 随机)</span>
           <Input
             type="number"
             class="h-8"
@@ -268,7 +268,7 @@
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">Batch Size</span>
+          <span class="text-xs text-muted-foreground">生成数量 (Batch)</span>
           <Input
             type="number"
             class="h-8"
@@ -278,15 +278,15 @@
           />
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">Sampler</span>
+          <span class="text-xs text-muted-foreground">采样器 (Sampler)</span>
           <Select.Root
             type="single"
             value={$sdSamplerStore}
             onValueChange={(v) => sdSamplerStore.set(v ?? "")}
           >
-            <Select.Trigger class="h-8">{$sdSamplerStore || "Default"}</Select.Trigger>
+            <Select.Trigger class="h-8">{$sdSamplerStore || "默认"}</Select.Trigger>
             <Select.Content>
-              <Select.Item value="">Default</Select.Item>
+              <Select.Item value="">默认</Select.Item>
               <Select.Item value="euler_a">euler_a</Select.Item>
               <Select.Item value="euler">euler</Select.Item>
               <Select.Item value="heun">heun</Select.Item>
@@ -303,15 +303,15 @@
           </Select.Root>
         </label>
         <label class="flex flex-col gap-1">
-          <span class="text-xs text-muted-foreground">Scheduler</span>
+          <span class="text-xs text-muted-foreground">调度器 (Scheduler)</span>
           <Select.Root
             type="single"
             value={$sdSchedulerStore}
             onValueChange={(v) => sdSchedulerStore.set(v ?? "")}
           >
-            <Select.Trigger class="h-8">{$sdSchedulerStore || "Auto for model"}</Select.Trigger>
+            <Select.Trigger class="h-8">{$sdSchedulerStore || "模型自动选择"}</Select.Trigger>
             <Select.Content>
-              <Select.Item value="">Auto for model</Select.Item>
+              <Select.Item value="">模型自动选择</Select.Item>
               <Select.Item value="discrete">discrete</Select.Item>
               <Select.Item value="karras">karras</Select.Item>
               <Select.Item value="exponential">exponential</Select.Item>
@@ -323,18 +323,18 @@
       </div>
 
       <label class="flex flex-col gap-1 mb-3">
-        <span class="text-xs text-muted-foreground">Negative Prompt</span>
+        <span class="text-xs text-muted-foreground">反向提示词 (Negative Prompt)</span>
         <Textarea
           bind:value={$sdNegativePromptStore}
           class="max-h-32 resize-none overflow-y-auto"
           rows={2}
-          placeholder="Elements to avoid..."
+          placeholder="描述需要避免出现的元素..."
         ></Textarea>
       </label>
 
       <!-- LoRA Selection -->
       <div>
-        <span class="text-xs text-muted-foreground block mb-1">LoRAs</span>
+        <span class="text-xs text-muted-foreground block mb-1">LoRA 微调模型</span>
         <div class="flex items-center gap-2 mb-2">
           <Button
             variant="outline"
@@ -342,7 +342,7 @@
             onclick={loadLoras}
             disabled={!$selectedModelStore || isLoadingLoras}
           >
-            {isLoadingLoras ? "Loading..." : lorasLoaded ? "Reload LoRAs" : "Load LoRAs"}
+            {isLoadingLoras ? "加载中..." : lorasLoaded ? "重新加载 LoRA" : "加载 LoRA"}
           </Button>
           {#if lorasLoaded && availableLoras.length > 0}
             <Select.Root
@@ -357,7 +357,7 @@
                 }
               }}
             >
-              <Select.Trigger class="h-8 flex-1">Add a LoRA...</Select.Trigger>
+              <Select.Trigger class="h-8 flex-1">添加 LoRA...</Select.Trigger>
               <Select.Content>
                 {#each availableLoras.filter((l) => !selectedLoras.some((s) => s.path === l.path)) as lora (lora.path)}
                   <Select.Item value={lora.path}>{lora.name}</Select.Item>
@@ -370,7 +370,7 @@
           <p class="text-xs text-red-500 mb-1">{loraError}</p>
         {/if}
         {#if lorasLoaded && availableLoras.length === 0}
-          <p class="text-xs text-muted-foreground">No LoRAs available</p>
+          <p class="text-xs text-muted-foreground">暂无可用 LoRA</p>
         {/if}
         {#if selectedLoras.length > 0}
           <div class="flex flex-col gap-1.5">
@@ -391,7 +391,7 @@
                   size="sm"
                   class="h-7 px-1.5 text-xs hover:bg-destructive hover:text-destructive-foreground"
                   onclick={() => removeLora(lora.path)}
-                  aria-label="Remove LoRA"
+                  aria-label="移除 LoRA"
                 >
                   <X class="size-3" />
                 </Button>
@@ -401,7 +401,7 @@
         {/if}
       </div>
       <Dialog.Footer>
-        <Button onclick={() => showSettings = false}>Done</Button>
+        <Button onclick={() => showSettings = false}>完成</Button>
       </Dialog.Footer>
     </Dialog.Content>
     </Dialog.Root>
@@ -409,14 +409,14 @@
 
   <!-- Empty state for no models configured -->
   {#if !$hasListedModels}
-    <EmptyState message="No models configured. Add models to your configuration to generate images." />
+    <EmptyState message="暂无可用模型，请先在配置中添加支持生图的模型。" />
   {:else}
     <!-- Image display area -->
-    <div class="min-h-48 min-w-0 flex-1 overflow-hidden mb-4 flex items-center justify-center bg-background border border-border rounded-md" role="region" aria-label="Generated images">
+    <div class="min-h-48 min-w-0 flex-1 overflow-hidden mb-4 flex items-center justify-center bg-background border border-border rounded-md" role="region" aria-label="生成图像展示区">
       {#if isGenerating}
         <div class="text-center text-muted-foreground">
           <div class="inline-block w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin mb-2"></div>
-          <p>Generating image...</p>
+          <p>正在生成图像...</p>
         </div>
       {:else if $error}
         <!-- Keyboard users need to focus this region to scroll long API errors. -->
@@ -424,10 +424,10 @@
         <div
           class="h-full w-full overflow-auto text-center text-red-500 p-4 [overflow-wrap:anywhere]"
           role="region"
-          aria-label="Image generation error"
+          aria-label="图像生成错误信息"
           tabindex="0"
         >
-          <p class="font-medium">Error</p>
+          <p class="font-medium">错误</p>
           <p class="text-sm mt-1">{$error}</p>
         </div>
       {:else if generatedImages.length > 1}
@@ -437,11 +437,11 @@
               <button
                 class="h-full w-full min-h-0 min-w-0 p-0 border-0 bg-transparent cursor-pointer"
                 onclick={() => openFullscreen(i)}
-                aria-label="View fullscreen"
+                aria-label="全屏查看"
               >
                 <img
                   src={img}
-                  alt="AI generated content {i + 1}"
+                  alt="AI 生成图像 {i + 1}"
                   class="h-full w-full object-scale-down hover:opacity-90 transition-opacity"
                 />
               </button>
@@ -450,7 +450,7 @@
                 size="icon"
                 class="absolute bottom-2 right-2 h-8 w-8 bg-black/60 hover:bg-black/80 text-white"
                 onclick={(e) => { e.stopPropagation(); downloadImage(i); }}
-                aria-label="Download image"
+                aria-label="下载图像"
               >
                 <Download class="size-4" />
               </Button>
@@ -462,11 +462,11 @@
           <button
             class="h-full w-full min-h-0 min-w-0 p-0 border-0 bg-transparent cursor-pointer"
             onclick={() => openFullscreen(0)}
-            aria-label="View fullscreen"
+            aria-label="全屏查看"
           >
             <img
               src={generatedImages[0]}
-              alt="AI generated content"
+              alt="AI 生成图像"
               class="h-full w-full object-scale-down hover:opacity-90 transition-opacity"
             />
           </button>
@@ -475,14 +475,14 @@
             size="icon"
             class="absolute bottom-2 right-2 bg-black/60 hover:bg-black/80 text-white"
             onclick={(e) => { e.stopPropagation(); downloadImage(0); }}
-            aria-label="Download image"
+            aria-label="下载图像"
           >
             <Download class="size-5" />
           </Button>
         </div>
       {:else}
         <div class="text-center text-muted-foreground">
-          <p>Enter a prompt below to generate an image</p>
+          <p>在下方输入提示词以生成图像</p>
         </div>
       {/if}
     </div>
@@ -492,7 +492,7 @@
       <ExpandableTextarea
         bind:value={prompt}
         class="max-h-32 overflow-y-auto md:max-h-40"
-        placeholder="Describe the image you want to generate..."
+        placeholder="描述你想要生成的图像内容..."
         rows={3}
         onkeydown={handleKeyDown}
         disabled={isGenerating || !$selectedModelStore}
@@ -500,7 +500,7 @@
       <div class="flex flex-row md:flex-col gap-2">
         {#if isGenerating}
           <Button variant="destructive" class="flex-1 md:flex-none" onclick={cancelGeneration}>
-            Cancel
+            取消
           </Button>
         {:else}
           <Button
@@ -508,7 +508,7 @@
             onclick={generate}
             disabled={!prompt.trim() || !$selectedModelStore}
           >
-            Generate
+            生成图像
           </Button>
           <Button
             variant="outline"
@@ -516,7 +516,7 @@
             onclick={clearImage}
             disabled={generatedImages.length === 0 && !$error && !prompt.trim()}
           >
-            Clear
+            清空
           </Button>
         {/if}
       </div>
@@ -539,13 +539,13 @@
       size="icon"
       class="absolute top-4 right-4 bg-black/60 hover:bg-black/80 text-white"
       onclick={() => closeFullscreen()}
-      aria-label="Close fullscreen"
+      aria-label="关闭全屏预览"
     >
       <X class="size-6" />
     </Button>
     <img
       src={generatedImages[fullscreenIndex]}
-      alt="AI generated content"
+      alt="AI 生成图像"
       class="max-w-full max-h-full object-contain pointer-events-none"
     />
   </div>

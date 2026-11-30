@@ -11,5 +11,5 @@ export function formatRelativeTime(timestamp: number, now = Date.now()): string 
   for (const [unit, ms] of UNITS) {
     if (Math.abs(diff) >= ms) return rtf.format(-Math.round(diff / ms), unit);
   }
-  return "just now";
+  return "刚刚";
 }

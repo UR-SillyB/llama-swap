@@ -4,13 +4,13 @@ import { persistentStore } from "./persistent";
 export type PlaygroundTab = "chat" | "images" | "speech" | "audio" | "realtime" | "rerank" | "concurrency";
 
 export const playgroundTabs: { id: PlaygroundTab; label: string }[] = [
-  { id: "chat", label: "Chat" },
-  { id: "images", label: "Images" },
-  { id: "speech", label: "Speech" },
-  { id: "audio", label: "Transcription" },
-  { id: "realtime", label: "Realtime" },
-  { id: "rerank", label: "Rerank" },
-  { id: "concurrency", label: "Load Test" },
+  { id: "chat", label: "对话" },
+  { id: "images", label: "图像" },
+  { id: "speech", label: "语音合成" },
+  { id: "audio", label: "语音转写" },
+  { id: "realtime", label: "实时对话" },
+  { id: "rerank", label: "重排" },
+  { id: "concurrency", label: "并发压测" },
 ];
 
 export const selectedPlaygroundTab = persistentStore<PlaygroundTab>("playground-selected-tab", "chat");

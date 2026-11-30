@@ -22,5 +22,5 @@
 </script>
 
 <div class="h-full">
-  <LogPanel id={`model-${modelId}`} title="Model Logs" {logData} />
+  <LogPanel id={`model-${modelId}`} title="模型日志" {logData} />
 </div>

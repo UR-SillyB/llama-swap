@@ -145,6 +145,6 @@
   {filters}
   onFiltersChange={setFilters}
   compact={true}
-  title="Recent Activity"
-  emptyMessage="No activity recorded for this model"
+  title="近期请求活动"
+  emptyMessage="该模型暂无请求活动记录"
 />

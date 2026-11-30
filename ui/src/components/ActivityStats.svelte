@@ -16,18 +16,18 @@
   // smaller screens get larger units (e.g. 309.7M) so the numbers don't collide
   const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
   const items = $derived([
-    { label: "Requests", value: stats?.total_requests ?? 0, unit: "completed" },
-    { label: "Errors", value: stats?.error_requests ?? 0, unit: "failed" },
-    { label: "Cached", value: stats?.total_cache_tokens ?? 0, unit: "tokens" },
-    { label: "Processed", value: stats?.total_input_tokens ?? 0, unit: "tokens" },
-    { label: "Generated", value: stats?.total_output_tokens ?? 0, unit: "tokens" },
+    { label: "请求数", value: stats?.total_requests ?? 0, unit: "次完成" },
+    { label: "错误数", value: stats?.error_requests ?? 0, unit: "次失败" },
+    { label: "缓存命中", value: stats?.total_cache_tokens ?? 0, unit: "tokens" },
+    { label: "已处理", value: stats?.total_input_tokens ?? 0, unit: "tokens" },
+    { label: "已生成", value: stats?.total_output_tokens ?? 0, unit: "tokens" },
     {
-      label: "Avg Decode",
+      label: "平均生成速度",
       value: Number((stats?.avg_tokens_per_second ?? 0).toFixed(1)),
       unit: "tok/s",
     },
     {
-      label: "Avg TTFT",
+      label: "平均首字延迟",
       value: Math.round(stats?.avg_ttft_ms ?? 0),
       unit: "ms",
     },
@@ -41,7 +41,7 @@
     size="icon-xs"
     class="text-muted-foreground absolute right-2 top-2 rounded-full"
     onclick={() => ($histogramCollapsed = !$histogramCollapsed)}
-    title={$histogramCollapsed ? "Show histograms" : "Hide histograms"}
+    title={$histogramCollapsed ? "展开直方图" : "收起直方图"}
   >
     {#if $histogramCollapsed}
       <ChevronDown />
@@ -52,23 +52,23 @@
   {#if !$histogramCollapsed}
     <div class="mb-3 flex flex-col gap-6 sm:flex-row">
       <div class="w-full min-w-0 sm:w-1/2">
-        <div class="text-muted-foreground mb-1 text-sm font-medium">Prompt Processing</div>
+        <div class="text-muted-foreground mb-1 text-sm font-medium">提示词处理速度</div>
         {#if stats?.prompt_histogram}
           <TokenHistogram
             data={stats.prompt_histogram}
-            unit="prompt tokens/sec"
+            unit="提示词 tokens/s"
             colorClass="text-amber-500 dark:text-amber-400"
           />
         {:else}
-          <div class="text-muted-foreground py-6 text-center text-sm">No prompt speed data yet</div>
+          <div class="text-muted-foreground py-6 text-center text-sm">暂无提示词处理速度数据</div>
         {/if}
       </div>
       <div class="w-full min-w-0 sm:w-1/2">
-        <div class="text-muted-foreground mb-1 text-sm font-medium">Token Generation</div>
+        <div class="text-muted-foreground mb-1 text-sm font-medium">Token 生成速度</div>
         {#if stats?.gen_histogram}
-          <TokenHistogram data={stats.gen_histogram} unit="tokens/sec" />
+          <TokenHistogram data={stats.gen_histogram} unit="生成 tokens/s" />
         {:else}
-          <div class="text-muted-foreground py-6 text-center text-sm">No generation speed data yet</div>
+          <div class="text-muted-foreground py-6 text-center text-sm">暂无生成速度数据</div>
         {/if}
       </div>
     </div>

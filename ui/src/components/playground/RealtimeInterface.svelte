@@ -735,10 +735,10 @@
   >
     {#if status === "connecting"}
       <LoaderCircle class="animate-spin" />
-      Connecting
+      正在连接
     {:else}
       <Phone />
-      Connect
+      建立连接
     {/if}
   </Button>
 {/snippet}
@@ -748,11 +748,11 @@
   <div class="shrink-0 flex flex-wrap gap-2">
     <ModelSelector
       bind:value={$selectedModelStore}
-      placeholder="Select a realtime model..."
+      placeholder="选择实时对话模型..."
       disabled={status !== "idle" && status !== "error"}
       match={{ inputModalities: ["audio"], outputModalities: ["audio"] }}
     />
-    <Button variant="outline" size="icon" onclick={() => (showSettings = true)} title="Realtime settings">
+    <Button variant="outline" size="icon" onclick={() => (showSettings = true)} title="实时对话设置">
       <Settings />
     </Button>
   </div>
@@ -763,29 +763,29 @@
   <Dialog.Root bind:open={showSettings}>
     <Dialog.Content class="top-8 translate-y-0 max-w-xl max-h-[calc(100dvh-2rem)] overflow-y-auto">
       <Dialog.Header>
-        <Dialog.Title>Realtime Settings</Dialog.Title>
+        <Dialog.Title>实时对话设置</Dialog.Title>
       </Dialog.Header>
 
       {#if status === "connecting" || isConnected}
-        <p class="text-sm text-muted-foreground">Disconnect to change the prompt, it applies when a session starts.</p>
+        <p class="text-sm text-muted-foreground">请先断开连接再修改系统提示词（会在会话建立时下发）。</p>
       {/if}
 
       <div class="space-y-4">
         <div>
           <div class="mb-1 flex items-center justify-between">
-            <Label for="realtime-system-prompt">System Prompt</Label>
+            <Label for="realtime-system-prompt">系统提示词</Label>
             <Button
               variant="link"
               size="sm"
               class="h-auto p-0 text-xs"
               onclick={() => systemPromptStore.set(DEFAULT_SYSTEM_PROMPT)}
               disabled={status === "connecting" || isConnected || $systemPromptStore === DEFAULT_SYSTEM_PROMPT}
-            >Reset to default</Button>
+            >恢复默认</Button>
           </div>
           <Textarea
             id="realtime-system-prompt"
             class="resize-y min-h-24 max-h-[50dvh]"
-            placeholder="No system prompt"
+            placeholder="无系统提示词"
             rows={6}
             bind:value={$systemPromptStore}
             disabled={status === "connecting" || isConnected}
@@ -795,8 +795,8 @@
         <div class="space-y-3 border-t pt-4">
           <div class="flex items-center justify-between">
             <div>
-              <h4 class="text-sm font-medium">Hands-free voice detection</h4>
-              <p class="text-muted-foreground text-xs">How the mic decides when you start and stop talking. Changes apply right away.</p>
+              <h4 class="text-sm font-medium">免按键语音检测 (VAD)</h4>
+              <p class="text-muted-foreground text-xs">控制麦克风如何判断开始与结束说话，修改立即生效。</p>
             </div>
             <Button
               variant="link"
@@ -807,11 +807,11 @@
                 $vadPauseStore === VAD_DEFAULTS.pauseMs &&
                 $vadMinSpeechStore === VAD_DEFAULTS.minSpeechMs &&
                 $vadPrerollStore === VAD_DEFAULTS.prerollMs}
-            >Reset to defaults</Button>
+            >恢复默认参数</Button>
           </div>
 
           <div>
-            <Label class="mb-1" for="realtime-vad-sensitivity">Sensitivity</Label>
+            <Label class="mb-1" for="realtime-vad-sensitivity">触发灵敏度</Label>
             <input
               id="realtime-vad-sensitivity"
               type="range"
@@ -823,13 +823,12 @@
               oninput={(e) => vadThresholdStore.set(+(0.105 - Number((e.currentTarget as HTMLInputElement).value)).toFixed(3))}
             />
             <p class="text-muted-foreground text-xs">
-              How loud the mic must be to count as speech. Raise it if quiet words get cut off, lower it if background
-              noise starts a turn or keeps one from ending.
+              判定为语音的音量阈值。若轻声说话被截断可适当调高灵敏度；若环境噪声误触发则调低。
             </p>
             {#if micOn}
               <!-- Live level against the threshold, on the same scale as the
                    meter by the mic button. -->
-              <div class="relative mt-2 h-2 rounded bg-muted overflow-hidden" title="Microphone level, the line is the threshold">
+              <div class="relative mt-2 h-2 rounded bg-muted overflow-hidden" title="实时麦克风音量，竖线为触发阈值">
                 <div class="h-full bg-green-500 transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
                 <div class="absolute inset-y-0 w-0.5 bg-foreground" style="left: {Math.min(100, $vadThresholdStore * 800)}%"></div>
               </div>
@@ -837,38 +836,37 @@
           </div>
 
           <div>
-            <Label class="mb-1" for="realtime-vad-pause">Pause before sending: {($vadPauseStore / 1000).toFixed(1)}s</Label>
+            <Label class="mb-1" for="realtime-vad-pause">发送前停顿时间: {($vadPauseStore / 1000).toFixed(1)}s</Label>
             <input id="realtime-vad-pause" type="range" min="300" max="3000" step="100" class="accent-primary w-full" bind:value={$vadPauseStore} />
             <p class="text-muted-foreground text-xs">
-              How long you must be quiet before your turn is sent. Longer lets you pause mid-sentence, shorter gets
-              faster replies.
+              停止说话多久后自动发送本轮语音。设长一点可在句中短暂停顿，设短一点响应更快。
             </p>
           </div>
 
           <div>
-            <Label class="mb-1" for="realtime-vad-min">Minimum speech: {$vadMinSpeechStore}ms</Label>
+            <Label class="mb-1" for="realtime-vad-min">最短语音时长: {$vadMinSpeechStore}ms</Label>
             <input id="realtime-vad-min" type="range" min="50" max="1000" step="50" class="accent-primary w-full" bind:value={$vadMinSpeechStore} />
-            <p class="text-muted-foreground text-xs">Sounds shorter than this, like a cough or a click, are ignored.</p>
+            <p class="text-muted-foreground text-xs">短于该时长的声音（如咳嗽或按键声）将被忽略。</p>
           </div>
 
           <div>
-            <Label class="mb-1" for="realtime-vad-preroll">Lead-in: {$vadPrerollStore}ms</Label>
+            <Label class="mb-1" for="realtime-vad-preroll">前导保留音频: {$vadPrerollStore}ms</Label>
             <input id="realtime-vad-preroll" type="range" min="0" max="1000" step="50" class="accent-primary w-full" bind:value={$vadPrerollStore} />
             <p class="text-muted-foreground text-xs">
-              Audio kept from just before speech is detected, so your first word is not clipped.
+              保留检测到人声之前的一小段音频，避免句首第一个字被截断。
             </p>
           </div>
         </div>
       </div>
 
       <Dialog.Footer>
-        <Button variant="outline" onclick={() => (showSettings = false)}>Done</Button>
+        <Button variant="outline" onclick={() => (showSettings = false)}>完成</Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>
 
   {#if !$hasListedModels}
-    <EmptyState message="No models configured. Add a model whose server supports /v1/realtime." />
+    <EmptyState message="暂无可用模型，请先添加支持 /v1/realtime 接口的模型。" />
   {:else}
     <!-- Status line -->
     <div class="shrink-0 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
@@ -882,30 +880,30 @@
                 ? 'bg-red-500'
                 : 'bg-muted-foreground/40'}"
         ></span>
-        {isConnected ? "connected" : status === "connecting" ? "connecting" : status === "error" ? "disconnected" : "not connected"}
+        {isConnected ? "已连接" : status === "connecting" ? "连接中" : status === "error" ? "已断开" : "未连接"}
       </span>
       {#if statusDetail}
         <span class={status === "error" ? "text-red-500" : ""}>{statusDetail}</span>
       {/if}
       {#if capturing}
         <span class="flex items-center gap-1.5 text-red-500 font-medium">
-          ● listening
-          <canvas bind:this={waveEl} class="h-5 w-32" aria-label="Recording waveform"></canvas>
+          ● 正在聆听
+          <canvas bind:this={waveEl} class="h-5 w-32" aria-label="录音波形"></canvas>
         </span>
       {:else if responseActive && !assistantSpeaking}
-        <span>thinking…</span>
+        <span>正在思考…</span>
       {/if}
       {#if assistantSpeaking}
-        <span class="text-primary font-medium">speaking…</span>
+        <span class="text-primary font-medium">正在播报…</span>
       {/if}
       <span class="flex-1"></span>
       {#if status === "connecting" || isConnected}
         <Button variant="destructive" size="sm" onclick={disconnect}>
           <PhoneOff />
-          {status === "connecting" ? "Cancel" : "Disconnect"}
+          {status === "connecting" ? "取消" : "断开连接"}
         </Button>
       {/if}
-      <Button variant="ghost" size="sm" onclick={clearTranscript} disabled={turns.length === 0 && events.length === 0} title="Clear transcript">
+      <Button variant="ghost" size="sm" onclick={clearTranscript} disabled={turns.length === 0 && events.length === 0} title="清空对话记录">
         <Trash2 />
       </Button>
     </div>
@@ -915,18 +913,18 @@
       {#if turns.length === 0 && !capturing}
         <div class="h-full flex flex-col items-center justify-center gap-4 text-center text-muted-foreground text-sm px-4">
           {#if isConnected && $micModeStore === "ptt"}
-            <p>Hold the mic button (or the space bar) and talk, or type a message below.</p>
+            <p>按住麦克风按钮（或空格键）开始说话，或在下方输入文字消息。</p>
           {:else if isConnected && (micOn || micStarting)}
-            <p>Listening, start talking. A pause ends your turn.</p>
+            <p>正在聆听，请直接说话，短暂停顿后将自动结束本轮。</p>
           {:else if isConnected}
             <Button class="h-11 px-6 text-base shadow-sm" onclick={toggleHandsFree}>
               <Mic />
-              Turn on mic
+              开启麦克风
             </Button>
           {:else if $selectedModelStore}
             {@render connectButton("lg")}
           {:else}
-            <p>Pick a model whose server supports /v1/realtime.</p>
+            <p>请选择一个支持 /v1/realtime 的模型。</p>
           {/if}
         </div>
       {/if}
@@ -945,7 +943,7 @@
               {:else if turn.pending}
                 <p class="opacity-60">…</p>
               {:else if turn.role === "user" && turn.audioUrl}
-                <p class="opacity-80 italic">voice message</p>
+                <p class="opacity-80 italic">语音消息</p>
               {/if}
               {#if turn.audioUrl}
                 <div class="mt-1 -mb-0.5 flex items-center gap-0.5 opacity-80">
@@ -953,7 +951,7 @@
                     type="button"
                     class="inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs hover:bg-black/10 dark:hover:bg-white/10"
                     onclick={() => toggleReplay(turn)}
-                    title={replayingId === turn.id ? "Stop" : "Replay"}
+                    title={replayingId === turn.id ? "停止" : "重播"}
                   >
                     {#if replayingId === turn.id}<Square class="size-3.5" />{:else}<Play class="size-3.5" />{/if}
                     {turn.audioSeconds?.toFixed(1)}s
@@ -962,14 +960,14 @@
                     type="button"
                     class="inline-flex items-center rounded p-1 hover:bg-black/10 dark:hover:bg-white/10"
                     onclick={() => downloadTurn(turn)}
-                    title="Download audio"
+                    title="下载音频"
                   >
                     <Download class="size-3.5" />
                   </button>
                 </div>
               {/if}
               {#if turn.cancelled}
-                <p class="text-xs opacity-60 mt-1">interrupted</p>
+                <p class="text-xs opacity-60 mt-1">已打断</p>
               {/if}
             </div>
           </div>
@@ -987,11 +985,11 @@
                     ? 'bg-amber-400'
                     : 'bg-red-500 animate-pulse'}"
                 ></span>
-                listening
+                正在聆听
               </p>
               <!-- Time left before the turn is sent: full while speaking,
                    emptying toward the right through the pause. -->
-              <div class="h-1 rounded-full bg-primary-foreground/20 overflow-hidden" title="Time left before sending">
+              <div class="h-1 rounded-full bg-primary-foreground/20 overflow-hidden" title="发送前剩余等待时间">
                 <div
                   class="h-full w-full rounded-full origin-right {waitingToSend ? 'bg-amber-400' : 'bg-primary-foreground/80'}"
                   style="transform: scaleX({sendLeft})"
@@ -1016,12 +1014,12 @@
             type="button"
             class="px-2.5 py-1 rounded {$micModeStore === 'ptt' ? 'bg-muted font-medium' : 'text-muted-foreground'}"
             onclick={() => setMicMode("ptt")}
-          >Push to talk</button>
+          >按键说话</button>
           <button
             type="button"
             class="px-2.5 py-1 rounded {$micModeStore === 'vad' ? 'bg-muted font-medium' : 'text-muted-foreground'}"
             onclick={() => setMicMode("vad")}
-          >Hands-free</button>
+          >免提自动</button>
         </div>
 
         {#if $micModeStore === "ptt"}
@@ -1034,10 +1032,10 @@
             }}
             onpointerup={pttUp}
             onpointercancel={pttUp}
-            title="Hold to talk (or hold the space bar)"
+            title="按住说话（或按住空格键）"
           >
             <Mic />
-            {capturing ? "Release to send" : "Hold to talk"}
+            {capturing ? "松开发送" : "按住说话"}
           </Button>
         {:else}
           <Button
@@ -1045,12 +1043,12 @@
             disabled={!isConnected}
             onclick={toggleHandsFree}
           >
-            {#if micOn}<MicOff /> Mic off{:else}<Mic /> Mic on{/if}
+            {#if micOn}<MicOff /> 关闭麦克风{:else}<Mic /> 开启麦克风{/if}
           </Button>
         {/if}
 
         {#if micOn}
-          <div class="h-2 w-24 rounded bg-muted overflow-hidden" title="Microphone level">
+          <div class="h-2 w-24 rounded bg-muted overflow-hidden" title="实时麦克风音量">
             <div class="h-full bg-green-500 transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
           </div>
         {/if}
@@ -1059,18 +1057,18 @@
       <div class="flex gap-2">
         <input
           class="flex-1 min-w-0 h-9 rounded-md border border-border bg-background px-3 text-sm disabled:opacity-60"
-          placeholder={isConnected ? "Or type a message..." : "Connect to start"}
+          placeholder={isConnected ? "或者输入文字消息..." : "请先连接会话"}
           bind:value={textInput}
           onkeydown={handleTextKeyDown}
           disabled={!isConnected}
         />
-        <Button onclick={sendText} disabled={!isConnected || !textInput.trim()} title="Send">
+        <Button onclick={sendText} disabled={!isConnected || !textInput.trim()} title="发送">
           <Send />
         </Button>
       </div>
 
       <details class="text-xs">
-        <summary class="cursor-pointer text-muted-foreground select-none">Events ({events.length})</summary>
+        <summary class="cursor-pointer text-muted-foreground select-none">事件日志 ({events.length})</summary>
         <div class="mt-1 max-h-48 overflow-y-auto rounded border border-border bg-background p-2 font-mono space-y-0.5">
           {#each events as ev, i (i)}
             <div class="truncate" title={ev.body}>

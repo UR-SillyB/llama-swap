@@ -145,7 +145,7 @@
           <span
             class={`size-2 rounded-full ${sectionStatusDotColor(groupModels)}`}
             role="img"
-            aria-label={`${groupModels.filter((m) => m.state === "ready").length} of ${groupModels.length} ready`}
+            aria-label={`共 ${groupModels.length} 个模型，${groupModels.filter((m) => m.state === "ready").length} 个已就绪`}
           ></span>
         </span>
         <span class="flex-1 truncate text-left">{label}</span>
@@ -173,7 +173,7 @@
     class="flex h-7 w-full cursor-pointer min-w-0 items-center gap-2 rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
     onclick={() => toggleGroup(key)}
     aria-expanded={open}
-    aria-label={`Toggle peer ${peerID}`}
+    aria-label={`展开或折叠节点 ${peerID}`}
   >
     <span class="size-4 shrink-0"></span>
     <span class="flex-1 truncate text-left">{peerID}</span>
@@ -189,17 +189,17 @@
       onOpenChange={(v) => peersMenuOpen.set(v)}
       class="gap-0"
     >
-      <Sidebar.MenuButton isActive={peerModelRoute} tooltipContent="Peers">
+      <Sidebar.MenuButton isActive={peerModelRoute} tooltipContent="节点">
         {#snippet child({ props })}
           <a href="/models" use:link {...props}>
             <Network />
-            <span>Peers</span>
+            <span>节点</span>
             <span class="text-sidebar-foreground/50 ml-auto text-xs tabular-nums">{visiblePeerModels.length}</span>
             <span
               class="transition-transform duration-200 {$peersMenuOpen ? 'rotate-90' : ''}"
               role="button"
               tabindex="0"
-              aria-label="Toggle peers section"
+              aria-label="展开或折叠节点列表"
               onclick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -263,11 +263,11 @@
       <Sidebar.GroupContent>
         <Sidebar.Menu class="gap-1">
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={$currentRoute === "/" || isActive("/activity", $currentRoute)} tooltipContent="Activity">
+            <Sidebar.MenuButton isActive={$currentRoute === "/" || isActive("/activity", $currentRoute)} tooltipContent="请求活动">
               {#snippet child({ props })}
                 <a href="/" use:link {...props}>
                   <Activity />
-                  <span>Activity</span>
+                  <span>请求活动</span>
                 </a>
               {/snippet}
             </Sidebar.MenuButton>
@@ -275,11 +275,11 @@
 
           {#if $tailcatStatus.enabled}
             <Sidebar.MenuItem>
-              <Sidebar.MenuButton isActive={isActive("/tailcat", $currentRoute)} tooltipContent="Tailcat">
+              <Sidebar.MenuButton isActive={isActive("/tailcat", $currentRoute)} tooltipContent="Tailcat 组网">
                 {#snippet child({ props })}
                   <a href="/tailcat" use:link {...props}>
                     <Cat />
-                    <span>Tailcat</span>
+                    <span>Tailcat 组网</span>
                   </a>
                 {/snippet}
               </Sidebar.MenuButton>
@@ -287,11 +287,11 @@
           {/if}
 
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/playground", $currentRoute)} tooltipContent="Playground">
+            <Sidebar.MenuButton isActive={isActive("/playground", $currentRoute)} tooltipContent="在线测试">
               {#snippet child({ props })}
                 <a href="/playground" use:link {...props}>
                   <FerrisWheel />
-                  <span class={$playgroundActivity ? "activity-link" : ""}>Playground</span>
+                  <span class={$playgroundActivity ? "activity-link" : ""}>在线测试</span>
                 </a>
               {/snippet}
             </Sidebar.MenuButton>
@@ -305,17 +305,17 @@
             >
               <Sidebar.MenuButton
                 isActive={$currentRoute.startsWith("/models") && !peerModelRoute}
-                tooltipContent="Models"
+                tooltipContent="模型"
               >
                 {#snippet child({ props })}
                   <a href="/models" use:link {...props}>
                     <Boxes />
-                    <span>Models</span>
+                    <span>模型</span>
                     <span
                       class="ml-auto transition-transform duration-200 {$modelsMenuOpen ? 'rotate-90' : ''}"
                       role="button"
                       tabindex="0"
-                      aria-label="Toggle models section"
+                      aria-label="展开或折叠模型列表"
                       onclick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -357,11 +357,11 @@
           {/if}
 
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/logs", $currentRoute)} tooltipContent="Logs">
+            <Sidebar.MenuButton isActive={isActive("/logs", $currentRoute)} tooltipContent="日志">
               {#snippet child({ props })}
                 <a href="/logs" use:link {...props}>
                   <ScrollText />
-                  <span>Logs</span>
+                  <span>日志</span>
                 </a>
               {/snippet}
             </Sidebar.MenuButton>
@@ -369,11 +369,11 @@
 
           {#if $performanceEnabled}
             <Sidebar.MenuItem>
-              <Sidebar.MenuButton isActive={isActive("/performance", $currentRoute)} tooltipContent="Performance">
+              <Sidebar.MenuButton isActive={isActive("/performance", $currentRoute)} tooltipContent="性能监控">
                 {#snippet child({ props })}
                   <a href="/performance" use:link {...props}>
                     <Gauge />
-                    <span>Performance</span>
+                    <span>性能监控</span>
                   </a>
                 {/snippet}
               </Sidebar.MenuButton>
@@ -381,11 +381,11 @@
           {/if}
 
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/hardware", $currentRoute)} tooltipContent="Hardware">
+            <Sidebar.MenuButton isActive={isActive("/hardware", $currentRoute)} tooltipContent="硬件信息">
               {#snippet child({ props })}
                 <a href="/hardware" use:link {...props}>
                   <Cpu />
-                  <span>Hardware</span>
+                  <span>硬件信息</span>
                 </a>
               {/snippet}
             </Sidebar.MenuButton>
@@ -399,11 +399,11 @@
     {#if $helpAgentEnabled}
       <Sidebar.Menu>
         <Sidebar.MenuItem>
-          <Sidebar.MenuButton isActive={isActive("/help", $currentRoute)} tooltipContent="Help">
+          <Sidebar.MenuButton isActive={isActive("/help", $currentRoute)} tooltipContent="帮助">
             {#snippet child({ props })}
               <a href="/help" use:link {...props}>
                 <CircleQuestionMark />
-                <span class={$docsAgentStreaming ? "activity-link" : ""}>Help</span>
+                <span class={$docsAgentStreaming ? "activity-link" : ""}>帮助</span>
               </a>
             {/snippet}
           </Sidebar.MenuButton>
@@ -416,12 +416,12 @@
     >
       <Sidebar.MenuButton
         isActive={isActive("/settings", $currentRoute)}
-        tooltipContent="Settings"
+        tooltipContent="设置"
       >
         {#snippet child({ props })}
           <a href="/settings" use:link {...props}>
             <Settings />
-            <span>Settings</span>
+            <span>设置</span>
           </a>
         {/snippet}
       </Sidebar.MenuButton>
@@ -429,7 +429,7 @@
         variant="ghost"
         size="icon"
         onclick={toggleTheme}
-        title="Toggle theme (current: {$themeMode})"
+        title="切换显示模式（当前：{$themeMode === 'system' ? '跟随系统' : $themeMode === 'light' ? '浅色' : '深色'}）"
       >
         {#if $themeMode === "system"}
           <Monitor />
@@ -438,7 +438,7 @@
         {:else}
           <Moon />
         {/if}
-        <span class="sr-only">Toggle theme</span>
+        <span class="sr-only">切换主题模式</span>
       </Button>
     </div>
   </Sidebar.Footer>

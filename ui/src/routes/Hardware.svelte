@@ -75,7 +75,7 @@
   }
 
   function shown(value: string | number | null | undefined): string {
-    return value === null || value === undefined || value === "" ? "Not detected" : String(value);
+    return value === null || value === undefined || value === "" ? "未检测到" : String(value);
   }
 
   function titleCase(value: string): string {
@@ -90,7 +90,7 @@
 
   function systemLabel(snapshot: HardwareSnapshot): string {
     const device = [snapshot.system.vendor, snapshot.system.model].filter(Boolean).join(" ");
-    if (!device) return "Not detected";
+    if (!device) return "未检测到";
     return snapshot.system.family ? `${device} (${snapshot.system.family})` : device;
   }
 
@@ -104,55 +104,55 @@
 
   function driverLabel(accelerator: HardwareAccelerator): string {
     return accelerator.driver
-      ? [accelerator.driver.name, accelerator.driver.version].filter(Boolean).join(" ") || "Not detected"
-      : "Not detected";
+      ? [accelerator.driver.name, accelerator.driver.version].filter(Boolean).join(" ") || "未检测到"
+      : "未检测到";
   }
 
   function powerLabel(accelerator: HardwareAccelerator): string {
     if (accelerator.power_limit_watts !== null) return `${accelerator.power_limit_watts} W`;
-    if (accelerator.nominal_power_watts !== null) return `${accelerator.nominal_power_watts} W (nominal SoC)`;
-    return "Not detected";
+    if (accelerator.nominal_power_watts !== null) return `${accelerator.nominal_power_watts} W (标称 SoC 功耗)`;
+    return "未检测到";
   }
 
   function acceleratorSummary(accelerator: HardwareAccelerator): string[] {
     return [
-      `Accelerator ${accelerator.index + 1}: ${acceleratorTitle(accelerator)}`,
-      `  Type: ${titleCase(accelerator.kind)}`,
-      `  Vendor: ${shown(accelerator.vendor)}`,
-      `  Architecture: ${shown(accelerator.architecture)}`,
-      `  Memory: ${accelerator.memory.capacity_bytes ? formatCapacity(accelerator.memory.capacity_bytes) : "Not detected"} (${titleCase(accelerator.memory.kind)})`,
-      `  Driver: ${driverLabel(accelerator)}`,
-      `  Power: ${powerLabel(accelerator)}`,
+      `加速卡 ${accelerator.index + 1}: ${acceleratorTitle(accelerator)}`,
+      `  类型: ${titleCase(accelerator.kind)}`,
+      `  厂商: ${shown(accelerator.vendor)}`,
+      `  架构: ${shown(accelerator.architecture)}`,
+      `  显存: ${accelerator.memory.capacity_bytes ? formatCapacity(accelerator.memory.capacity_bytes) : "未检测到"} (${titleCase(accelerator.memory.kind)})`,
+      `  驱动: ${driverLabel(accelerator)}`,
+      `  功耗: ${powerLabel(accelerator)}`,
     ];
   }
 
   function hardwareSummary(snapshot: HardwareSnapshot): string {
     const acceleratorLines = snapshot.accelerators.length === 0
-      ? ["No accelerators were detected or exposed to this process."]
+      ? ["未检测到或当前进程未暴露任何加速设备。"]
       : snapshot.accelerators.flatMap((accelerator, index) => [
           ...(index > 0 ? [""] : []),
           ...acceleratorSummary(accelerator),
         ]);
 
     return [
-      "Hardware Summary",
+      "硬件概览",
       "",
-      "System",
-      `  Operating System: ${osLabel(snapshot)}`,
-      `  Device: ${systemLabel(snapshot)}`,
-      `  Kernel: ${shown(snapshot.operating_system.kernel)}`,
-      `  Architecture: ${snapshot.architecture.name}`,
-      `  Environment: ${environmentLabel(snapshot)}`,
-      `  System Memory: ${formatCapacity(snapshot.memory.capacity_bytes)}`,
+      "系统",
+      `  操作系统: ${osLabel(snapshot)}`,
+      `  设备: ${systemLabel(snapshot)}`,
+      `  内核: ${shown(snapshot.operating_system.kernel)}`,
+      `  架构: ${snapshot.architecture.name}`,
+      `  运行环境: ${environmentLabel(snapshot)}`,
+      `  系统内存: ${formatCapacity(snapshot.memory.capacity_bytes)}`,
       "",
       "CPU",
-      `  Model: ${shown(snapshot.cpu.model)}`,
-      `  Vendor: ${shown(snapshot.cpu.vendor)}`,
-      `  Sockets: ${shown(snapshot.cpu.socket_count)}`,
-      `  Physical Cores: ${shown(snapshot.cpu.physical_core_count)}`,
-      `  Logical Threads: ${shown(snapshot.cpu.logical_thread_count)}`,
+      `  型号: ${shown(snapshot.cpu.model)}`,
+      `  厂商: ${shown(snapshot.cpu.vendor)}`,
+      `  插槽数: ${shown(snapshot.cpu.socket_count)}`,
+      `  物理核心: ${shown(snapshot.cpu.physical_core_count)}`,
+      `  逻辑线程: ${shown(snapshot.cpu.logical_thread_count)}`,
       "",
-      `Accelerators (${snapshot.accelerators.length})`,
+      `加速设备 (${snapshot.accelerators.length})`,
       ...acceleratorLines,
     ].join("\n");
   }
@@ -170,19 +170,19 @@
 <div class="p-2">
   <div class="mt-4 mb-4 flex flex-wrap items-start justify-between gap-3">
     <div>
-      <h3 class="text-lg font-semibold">Hardware</h3>
+      <h3 class="text-lg font-semibold">硬件信息</h3>
       <p class="text-sm text-muted-foreground">
-        Host hardware profile, accelerator detection, and machine performance benchmark.
+        主机硬件画像、加速卡识别与本机算力及吞吐基准测试。
       </p>
     </div>
     <div class="flex items-center gap-2">
       <Button variant="outline" size="sm" disabled={refreshing || loading} onclick={handleRefreshHardware}>
         <RefreshCw class={["mr-1.5 size-3.5", refreshing && "animate-spin"]} />
-        {refreshing ? "Detecting…" : "Re-detect"}
+        {refreshing ? "检测中…" : "重新检测"}
       </Button>
       <Button size="sm" disabled={benchRunning || loading} onclick={handleRunBenchmark}>
         <Play class="mr-1.5 size-3.5" />
-        {benchRunning ? "Benchmarking…" : "Run Benchmark"}
+        {benchRunning ? "测速中…" : "运行性能测速"}
       </Button>
     </div>
   </div>
@@ -195,32 +195,32 @@
     {@const b = benchmark.result}
     <section class="mb-4 rounded-lg border p-4">
       <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h4 class="text-sm font-semibold text-muted-foreground">Machine Performance Check</h4>
-        <span class="text-xs text-muted-foreground tabular-nums">Completed in {b.duration_ms} ms</span>
+        <h4 class="text-sm font-semibold text-muted-foreground">机器性能体检</h4>
+        <span class="text-xs text-muted-foreground tabular-nums">耗时 {b.duration_ms} ms</span>
       </div>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div class="rounded-md border bg-muted/20 p-3">
-          <div class="text-xs text-muted-foreground">CPU Compute ({b.cpu.threads} threads)</div>
+          <div class="text-xs text-muted-foreground">CPU 算力 ({b.cpu.threads} 线程)</div>
           <div class="mt-1 text-lg font-semibold tabular-nums">{b.cpu.gflops_estimate.toFixed(2)} GFLOPS</div>
         </div>
         <div class="rounded-md border bg-muted/20 p-3">
-          <div class="text-xs text-muted-foreground">Memory Bandwidth</div>
+          <div class="text-xs text-muted-foreground">内存带宽</div>
           <div class="mt-1 text-lg font-semibold tabular-nums">{b.memory.bandwidth_gb_s.toFixed(2)} GB/s</div>
         </div>
         <div class="rounded-md border bg-muted/20 p-3">
-          <div class="text-xs text-muted-foreground">Disk Sequential I/O</div>
+          <div class="text-xs text-muted-foreground">磁盘顺序读写</div>
           <div class="mt-1 text-sm font-semibold tabular-nums">
             {#if b.disk.error}
               {b.disk.error}
             {:else}
-              W {b.disk.write_mb_s.toFixed(0)} MB/s · R {b.disk.read_mb_s.toFixed(0)} MB/s
+              写 {b.disk.write_mb_s.toFixed(0)} MB/s · 读 {b.disk.read_mb_s.toFixed(0)} MB/s
             {/if}
           </div>
         </div>
         <div class="rounded-md border bg-muted/20 p-3">
-          <div class="text-xs text-muted-foreground">Local LLM Tier ({b.inference_capacity.tier})</div>
+          <div class="text-xs text-muted-foreground">本地大模型分级 ({b.inference_capacity.tier})</div>
           <div class="mt-1 text-sm font-semibold tabular-nums">
-            Max Q4 ~{b.inference_capacity.recommended_max_q4_b.toFixed(0)}B · Q8 ~{b.inference_capacity.recommended_max_q8_b.toFixed(0)}B
+            最大 Q4 约 {b.inference_capacity.recommended_max_q4_b.toFixed(0)}B · Q8 约 {b.inference_capacity.recommended_max_q8_b.toFixed(0)}B
           </div>
         </div>
       </div>
@@ -233,14 +233,14 @@
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <Stethoscope class="size-4 text-muted-foreground" />
-          <h4 class="text-sm font-semibold text-muted-foreground">System Readiness Doctor</h4>
+          <h4 class="text-sm font-semibold text-muted-foreground">系统就绪度自检 (Doctor)</h4>
           <span class="text-xs text-muted-foreground tabular-nums">
-            {doctor.summary.pass} pass · {doctor.summary.warn} warn · {doctor.summary.fail} fail
+            {doctor.summary.pass} 通过 · {doctor.summary.warn} 警告 · {doctor.summary.fail} 失败
           </span>
         </div>
         <Button variant="outline" size="sm" class="h-7 text-xs" disabled={doctorRunning} onclick={handleRunDoctor}>
           <RefreshCw class={["mr-1 size-3", doctorRunning && "animate-spin"]} />
-          {doctorRunning ? "Checking…" : "Re-check"}
+          {doctorRunning ? "检查中…" : "重新体检"}
         </Button>
       </div>
       <div class="grid gap-2 sm:grid-cols-2">
@@ -257,7 +257,7 @@
             <div class="flex items-center justify-between gap-2">
               <span class="font-medium">{chk.name}</span>
               <span class={`rounded px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase ${badgeClass}`}>
-                {chk.status}
+                {chk.status === "pass" ? "通过" : chk.status === "warn" ? "警告" : chk.status === "fail" ? "失败" : chk.status}
               </span>
             </div>
             {#if chk.value}
@@ -265,7 +265,7 @@
             {/if}
             <p class="text-muted-foreground mt-1">{chk.detail}</p>
             {#if chk.recommendation}
-              <p class="mt-1 text-amber-600 dark:text-amber-400">Fix: {chk.recommendation}</p>
+              <p class="mt-1 text-amber-600 dark:text-amber-400">建议: {chk.recommendation}</p>
             {/if}
           </div>
         {/each}
@@ -274,52 +274,52 @@
   {/if}
 
   {#if loading}
-    <div class="rounded-lg border p-6 text-sm text-muted-foreground">Loading hardware profile…</div>
+    <div class="rounded-lg border p-6 text-sm text-muted-foreground">正在加载硬件画像…</div>
   {:else if error || !hardware}
     <div class="rounded-lg border border-destructive/50 p-6">
-      <h4 class="font-semibold">Hardware detection unavailable</h4>
-      <p class="mt-1 text-sm text-muted-foreground">{error || "No hardware snapshot was captured at startup."}</p>
+      <h4 class="font-semibold">硬件检测不可用</h4>
+      <p class="mt-1 text-sm text-muted-foreground">{error || "启动时未能采集到硬件快照。"}</p>
     </div>
   {:else}
     <Tabs value="overview">
       <TabsList variant="line">
-        <TabsTrigger value="overview">Overview</TabsTrigger>
-        <TabsTrigger value="summary">Text</TabsTrigger>
+        <TabsTrigger value="overview">概览</TabsTrigger>
+        <TabsTrigger value="summary">纯文本</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview" class="mt-4">
         <div class="grid gap-4 lg:grid-cols-2">
           <section class="rounded-lg border p-4">
-            <h4 class="mb-3 text-sm font-semibold text-muted-foreground">System</h4>
+            <h4 class="mb-3 text-sm font-semibold text-muted-foreground">系统</h4>
             <dl class="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt class="text-muted-foreground">Operating System</dt><dd>{osLabel(hardware)}</dd>
-              <dt class="text-muted-foreground">Device</dt><dd>{systemLabel(hardware)}</dd>
-              <dt class="text-muted-foreground">Kernel</dt><dd>{shown(hardware.operating_system.kernel)}</dd>
-              <dt class="text-muted-foreground">Architecture</dt><dd>{hardware.architecture.name}</dd>
-              <dt class="text-muted-foreground">Environment</dt><dd>{environmentLabel(hardware)}</dd>
-              <dt class="text-muted-foreground">System Memory</dt><dd>{formatCapacity(hardware.memory.capacity_bytes)}</dd>
+              <dt class="text-muted-foreground">操作系统</dt><dd>{osLabel(hardware)}</dd>
+              <dt class="text-muted-foreground">设备型号</dt><dd>{systemLabel(hardware)}</dd>
+              <dt class="text-muted-foreground">内核版本</dt><dd>{shown(hardware.operating_system.kernel)}</dd>
+              <dt class="text-muted-foreground">指令集架构</dt><dd>{hardware.architecture.name}</dd>
+              <dt class="text-muted-foreground">运行环境</dt><dd>{environmentLabel(hardware)}</dd>
+              <dt class="text-muted-foreground">系统内存</dt><dd>{formatCapacity(hardware.memory.capacity_bytes)}</dd>
             </dl>
           </section>
 
           <section class="rounded-lg border p-4">
-            <h4 class="mb-3 text-sm font-semibold text-muted-foreground">CPU</h4>
+            <h4 class="mb-3 text-sm font-semibold text-muted-foreground">处理器 (CPU)</h4>
             <dl class="grid grid-cols-[minmax(8rem,auto)_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt class="text-muted-foreground">Model</dt><dd>{shown(hardware.cpu.model)}</dd>
-              <dt class="text-muted-foreground">Vendor</dt><dd>{shown(hardware.cpu.vendor)}</dd>
-              <dt class="text-muted-foreground">Sockets</dt><dd>{shown(hardware.cpu.socket_count)}</dd>
-              <dt class="text-muted-foreground">Physical Cores</dt><dd>{shown(hardware.cpu.physical_core_count)}</dd>
-              <dt class="text-muted-foreground">Logical Threads</dt><dd>{shown(hardware.cpu.logical_thread_count)}</dd>
+              <dt class="text-muted-foreground">型号</dt><dd>{shown(hardware.cpu.model)}</dd>
+              <dt class="text-muted-foreground">厂商</dt><dd>{shown(hardware.cpu.vendor)}</dd>
+              <dt class="text-muted-foreground">物理插槽</dt><dd>{shown(hardware.cpu.socket_count)}</dd>
+              <dt class="text-muted-foreground">物理核心</dt><dd>{shown(hardware.cpu.physical_core_count)}</dd>
+              <dt class="text-muted-foreground">逻辑线程</dt><dd>{shown(hardware.cpu.logical_thread_count)}</dd>
             </dl>
           </section>
         </div>
 
         <section class="mt-4 rounded-lg border p-4">
           <div class="mb-3 flex items-baseline justify-between gap-4">
-            <h4 class="text-sm font-semibold text-muted-foreground">Accelerators</h4>
-            <span class="text-xs text-muted-foreground">{hardware.accelerators.length} detected</span>
+            <h4 class="text-sm font-semibold text-muted-foreground">加速设备 (GPU / NPU)</h4>
+            <span class="text-xs text-muted-foreground">共检测到 {hardware.accelerators.length} 个</span>
           </div>
           {#if hardware.accelerators.length === 0}
-            <p class="text-sm text-muted-foreground">No accelerators were detected or exposed to this process.</p>
+            <p class="text-sm text-muted-foreground">未检测到或当前进程未暴露任何加速设备。</p>
           {:else}
             <div class="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
               {#each hardware.accelerators as accelerator (accelerator.index)}
@@ -329,11 +329,11 @@
                     <p class="text-xs text-muted-foreground">{shown(accelerator.vendor)} · {titleCase(accelerator.kind)}</p>
                   </div>
                   <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
-                    <dt class="text-muted-foreground">Architecture</dt><dd>{shown(accelerator.architecture)}</dd>
-                    <dt class="text-muted-foreground">Memory</dt>
-                    <dd>{accelerator.memory.capacity_bytes ? formatCapacity(accelerator.memory.capacity_bytes) : "Not detected"} ({titleCase(accelerator.memory.kind)})</dd>
-                    <dt class="text-muted-foreground">Driver</dt><dd>{driverLabel(accelerator)}</dd>
-                    <dt class="text-muted-foreground">Power</dt>
+                    <dt class="text-muted-foreground">架构</dt><dd>{shown(accelerator.architecture)}</dd>
+                    <dt class="text-muted-foreground">显存</dt>
+                    <dd>{accelerator.memory.capacity_bytes ? formatCapacity(accelerator.memory.capacity_bytes) : "未检测到"} ({titleCase(accelerator.memory.kind)})</dd>
+                    <dt class="text-muted-foreground">驱动</dt><dd>{driverLabel(accelerator)}</dd>
+                    <dt class="text-muted-foreground">功耗</dt>
                     <dd>{powerLabel(accelerator)}</dd>
                   </dl>
                 </article>
@@ -346,18 +346,18 @@
       <TabsContent value="summary" class="mt-4">
         <section class="rounded-lg border p-4">
           <div class="mb-3 flex items-center justify-between gap-4">
-            <p class="text-sm text-muted-foreground">Plain text formatted for sharing in bug reports and support requests.</p>
-            <Button variant="outline" size="sm" onclick={copySummary} title="Copy hardware summary">
+            <p class="text-sm text-muted-foreground">适合用于问题反馈或技术支持沟通的纯文本硬件摘要。</p>
+            <Button variant="outline" size="sm" onclick={copySummary} title="复制硬件摘要">
               {#if copied}
-                <Check /> Copied
+                <Check /> 已复制
               {:else}
-                <Copy /> Copy
+                <Copy /> 复制
               {/if}
             </Button>
           </div>
           <textarea
             class="min-h-112 w-full resize-y rounded-md border bg-muted/20 p-3 font-mono text-sm leading-5"
-            aria-label="Hardware text summary"
+            aria-label="硬件文本摘要"
             readonly
             value={summary}
           ></textarea>

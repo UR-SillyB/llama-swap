@@ -104,10 +104,10 @@
 
   function peerRefreshTitle(peerID: string): string {
     const catalog = peerStatus[peerID]?.catalog;
-    if (!catalog) return "No model rules; this peer's models are listed in the config";
-    const parts = ["Refresh models from this peer"];
-    if (catalog.fetchedAt) parts.push(`Last fetched ${new Date(catalog.fetchedAt).toLocaleString()}`);
-    if (catalog.lastError) parts.push(`Last error: ${catalog.lastError}`);
+    if (!catalog) return "无动态模型规则；该节点的模型直接列在配置文件中";
+    const parts = ["从该节点刷新模型列表"];
+    if (catalog.fetchedAt) parts.push(`上次获取: ${new Date(catalog.fetchedAt).toLocaleString()}`);
+    if (catalog.lastError) parts.push(`最近错误: ${catalog.lastError}`);
     return parts.join("\n");
   }
 
@@ -157,11 +157,11 @@
   // overwriting the stored choice, so it comes back once it has content again.
   let tabs = $derived.by(() => {
     const list: { id: ModelsDashTab; label: string; count: number }[] = [];
-    if (localModels.length > 0) list.push({ id: "local", label: "Local", count: localModels.length });
-    if (peerGroups.length > 0) list.push({ id: "peers", label: "Peers", count: peerModels.length });
-    if ($selectorModels.length > 0) list.push({ id: "selectors", label: "Selectors", count: $selectorModels.length });
-    if ($profiles.length > 0) list.push({ id: "profiles", label: "Profiles", count: $profiles.length });
-    if (list.length === 0) list.push({ id: "local", label: "Local", count: 0 });
+    if (localModels.length > 0) list.push({ id: "local", label: "本地模型", count: localModels.length });
+    if (peerGroups.length > 0) list.push({ id: "peers", label: "远程节点", count: peerModels.length });
+    if ($selectorModels.length > 0) list.push({ id: "selectors", label: "调度选择器", count: $selectorModels.length });
+    if ($profiles.length > 0) list.push({ id: "profiles", label: "配置方案", count: $profiles.length });
+    if (list.length === 0) list.push({ id: "local", label: "本地模型", count: 0 });
     return list;
   });
   let currentTab = $derived<ModelsDashTab>(
@@ -250,10 +250,10 @@
       <div class="flex items-center gap-1.5 truncate text-sm font-medium">
         <span class="truncate">{model.name || (indented ? peerLocalModelID(model) : model.id)}</span>
         {#if model.pinned}
-          <Tag class="bg-primary/15 text-primary px-1 text-[0.625rem] uppercase">pinned</Tag>
+          <Tag class="bg-primary/15 text-primary px-1 text-[0.625rem]">已固定</Tag>
         {/if}
         {#if model.breaker_until}
-          <Tag class="bg-destructive/15 text-destructive px-1 text-[0.625rem] uppercase">breaker</Tag>
+          <Tag class="bg-destructive/15 text-destructive px-1 text-[0.625rem]">熔断中</Tag>
         {/if}
       </div>
       <div class="text-muted-foreground truncate text-xs tabular-nums">
@@ -264,9 +264,9 @@
         {#if !model.peerID}
           {#if model.port} · :{model.port}{/if}
           {#if model.last_tps && model.last_tps > 0} · {model.last_tps.toFixed(1)} t/s{/if}
-          {#if model.cold_loads && model.cold_loads > 0} · {model.cold_loads} cold{model.last_load_ms ? ` (${(model.last_load_ms / 1000).toFixed(1)}s)` : ""}{/if}
-          {#if model.ttl && model.ttl > 0 && model.state === "ready" && model.idle_ms !== undefined} · idle {Math.floor(model.idle_ms / 1000)}/{model.ttl}s{/if}
-          {#if model.crashes_10m && model.crashes_10m > 0} · <span class="text-destructive">{model.crashes_10m} crash(10m)</span>{/if}
+          {#if model.cold_loads && model.cold_loads > 0} · 冷启动 {model.cold_loads}次{model.last_load_ms ? ` (${(model.last_load_ms / 1000).toFixed(1)}s)` : ""}{/if}
+          {#if model.ttl && model.ttl > 0 && model.state === "ready" && model.idle_ms !== undefined} · 空闲 {Math.floor(model.idle_ms / 1000)}/{model.ttl}s{/if}
+          {#if model.crashes_10m && model.crashes_10m > 0} · <span class="text-destructive">10分钟内崩溃 {model.crashes_10m} 次</span>{/if}
         {/if}
       </div>
       {#if message}
@@ -289,7 +289,7 @@
       {model.state}{#if percent !== undefined}&nbsp;<span class="tabular-nums">{percent}%</span>{/if}
     </span>
     {#if model.unlisted}
-      <Tag class="px-1.5 text-[0.625rem] uppercase">unlisted</Tag>
+      <Tag class="px-1.5 text-[0.625rem]">未列出</Tag>
     {/if}
     {#if !model.peerID}
       <Button
@@ -298,8 +298,8 @@
         class={`size-7 ${model.pinned ? "text-primary" : "text-muted-foreground"}`}
         disabled={pinningModel[model.id]}
         onclick={() => handleTogglePin(model)}
-        title={model.pinned ? "Unpin model (allow TTL / GPU yield auto-unload)" : "Pin model (protect from TTL & GPU yield auto-unload)"}
-        aria-label={model.pinned ? "Unpin model" : "Pin model"}
+        title={model.pinned ? "取消固定模型（允许按 TTL / 显存让渡自动卸载）" : "固定模型（防止因 TTL 超时或显存让渡被自动卸载）"}
+        aria-label={model.pinned ? "取消固定模型" : "固定模型"}
       >
         {#if model.pinned}
           <Pin class="size-3.5" />
@@ -314,8 +314,8 @@
           class="text-destructive size-7"
           disabled={resettingModel[model.id]}
           onclick={() => handleResetModel(model)}
-          title="Reset crash counter and clear circuit breaker"
-          aria-label="Reset circuit breaker"
+          title="重置崩溃计数并解除熔断保护"
+          aria-label="重置熔断器"
         >
           <RotateCcw class="size-3.5" />
         </Button>
@@ -325,8 +325,8 @@
         target="_blank"
         rel="noopener noreferrer"
         class="text-muted-foreground hover:text-foreground"
-        title="Open model server"
-        aria-label="Open model server"
+        title="打开模型服务地址"
+        aria-label="打开模型服务地址"
       >
         <ExternalLink class="size-4" />
       </a>
@@ -355,7 +355,7 @@
         <span
           class={`size-2.5 shrink-0 rounded-full ${sectionStatusDotColor(sectionModels)}`}
           role="img"
-          aria-label={`${readyCount} of ${sectionModels.length} ready`}
+          aria-label={`共 ${sectionModels.length} 个模型，${readyCount} 个已就绪`}
         ></span>
         <Card.Title class="text-sm">{title}</Card.Title>
         <span class="text-muted-foreground text-xs">{sectionModels.length}</span>
@@ -369,7 +369,7 @@
       <Card.Content class="p-0">
       {#if sectionModels.length === 0}
         <div class="text-muted-foreground px-3 py-6 sm:px-4 text-center text-sm">
-          No {title.toLowerCase()} available
+          暂无{title}
         </div>
       {:else}
         <div class="divide-y">
@@ -388,7 +388,7 @@
     <Card.Content class="p-0">
     {#if peerGroups.length === 0}
       <div class="text-muted-foreground px-3 py-6 sm:px-4 text-center text-sm">
-        No peer models available
+        暂无远程节点模型
       </div>
     {:else}
       <div class="divide-y">
@@ -422,7 +422,7 @@
                 onclick={() => handleRefreshPeer(group.peerID)}
                 disabled={refreshing || !peerStatus[group.peerID]?.catalog}
                 title={peerRefreshTitle(group.peerID)}
-                aria-label={`Refresh models from ${group.peerID}`}
+                aria-label={`从节点 ${group.peerID} 刷新模型`}
               >
                 <RefreshCw class={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
               </Button>
@@ -433,7 +433,7 @@
                   {@render modelRow(model, true)}
                 {:else}
                   <div class="text-muted-foreground py-3 pr-3 pl-9 text-sm sm:pr-4 sm:pl-10">
-                    No models from this peer
+                    该节点暂无模型
                   </div>
                 {/each}
               </div>
@@ -462,7 +462,7 @@
                 </div>
               {/if}
               <div class="text-muted-foreground flex flex-wrap items-center gap-x-1 text-xs">
-                <span>targets:</span>
+                <span>目标模型:</span>
                 {#each selector.targets ?? [] as target, i (target)}
                   {#if i > 0}<span>,</span>{/if}
                   <a
@@ -474,10 +474,10 @@
               </div>
             </div>
             {#if selector.strategy === "spillover" && selector.spillover}
-              <Tag>spillover {selector.spillover}</Tag>
+              <Tag>溢出至 {selector.spillover}</Tag>
             {/if}
             {#if selector.strategy === "fit" && selector.noEvict}
-              <Tag>no evict</Tag>
+              <Tag>禁止驱逐</Tag>
             {/if}
             <Tag class="px-1.5 text-[0.625rem] uppercase">{selector.strategy}</Tag>
           </div>
@@ -492,7 +492,7 @@
     <div class="text-destructive text-sm" role="alert">{profileError}</div>
   {/if}
   {#if !$activeProfile}
-    <div class="text-muted-foreground text-sm">No profile is active. Activate one to pin its models.</div>
+    <div class="text-muted-foreground text-sm">当前未激活配置方案。启用配置方案以固定其模型映射。</div>
   {/if}
   {#each $profiles as profile (profile.id)}
     {@const active = profile.id === $activeProfile}
@@ -504,10 +504,10 @@
             <span class="flex min-w-0 items-center gap-2">
               <Card.Title class="truncate text-sm">{profile.id}</Card.Title>
               {#if active}
-                <Tag class="bg-success/15 text-success">Active</Tag>
+                <Tag class="bg-success/15 text-success">当前启用</Tag>
               {/if}
               <span class="text-muted-foreground text-xs">
-                {mappings.length} {mappings.length === 1 ? "mapping" : "mappings"}
+                {mappings.length} 条映射
               </span>
             </span>
             {#if profile.description}
@@ -520,25 +520,25 @@
             class="shrink-0"
             disabled={$pendingProfileSwitch !== undefined}
             onclick={() => handleSetProfile(active ? null : profile.id)}
-            title={active ? "Deactivate this profile" : "Make this the active profile"}
+            title={active ? "停用此配置方案" : "设为当前启用配置方案"}
           >
             {#if $pendingProfileSwitch !== undefined && ($pendingProfileSwitch === profile.id || (active && $pendingProfileSwitch === null))}
               <Loader2 class="size-3.5 animate-spin" />
             {/if}
-            {active ? "Deactivate" : "Activate"}
+            {active ? "停用" : "启用"}
           </Button>
         </div>
       </Card.Header>
       <Card.Content class="p-0">
         {#if mappings.length === 0}
-          <div class="text-muted-foreground px-3 py-4 text-center text-sm sm:px-4">No mappings</div>
+          <div class="text-muted-foreground px-3 py-4 text-center text-sm sm:px-4">暂无映射</div>
         {:else}
           <div class="divide-y">
             {#each mappings as [modelID, target] (modelID)}
               {@const targetModel = target ? findModel(target) : undefined}
               <div class="hover:bg-muted/50 flex items-center gap-3 px-3 py-2.5 sm:px-4 has-[>button]:py-1.5">
                 {#if targetModel && !targetModel.peerID}
-                  <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(targetModel)}`} role="img" aria-label={`Model ${targetModel.state}`}></span>
+                  <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(targetModel)}`} role="img" aria-label={`模型状态 ${targetModel.state}`}></span>
                 {/if}
                 <span class="max-w-[45%] truncate text-sm font-medium">{modelID}</span>
                 <span class="text-muted-foreground text-xs" aria-hidden="true">→</span>
@@ -556,7 +556,7 @@
                     <span class="min-w-0 truncate text-sm">{target}</span>
                   {/if}
                 {:else}
-                  <Tag class="px-1.5 text-[0.625rem] uppercase">disabled</Tag>
+                  <Tag class="px-1.5 text-[0.625rem]">已禁用</Tag>
                 {/if}
               </div>
             {/each}
@@ -571,28 +571,28 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger
       class="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-7 items-center justify-center rounded-lg"
-      title="Display options"
-      aria-label="Display options"
+      title="显示选项"
+      aria-label="显示选项"
     >
       <SlidersHorizontal class="size-4" />
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="min-w-[14rem]">
       <DropdownMenu.Label class="text-xs font-medium uppercase tracking-wider">
-        Display Options
+        显示选项
       </DropdownMenu.Label>
       <DropdownMenu.CheckboxItem
         checked={$groupByClass}
         onCheckedChange={(v) => groupByClass.set(!!v)}
         closeOnSelect={false}
       >
-        <span class="flex-1">Categories</span>
+        <span class="flex-1">按类别分组</span>
       </DropdownMenu.CheckboxItem>
       <DropdownMenu.CheckboxItem
         checked={$showUnlisted}
         onCheckedChange={(v) => showUnlisted.set(!!v)}
         closeOnSelect={false}
       >
-        <span class="flex-1">Show unlisted models</span>
+        <span class="flex-1">显示未列出模型</span>
         <span class="text-muted-foreground text-xs">
           ({$models.filter((m) => m.unlisted).length})
         </span>
@@ -607,12 +607,12 @@
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div class="flex min-w-0 items-center gap-2">
           <Boxes class="size-5 shrink-0" />
-          <Card.Title class="text-lg">Models</Card.Title>
+          <Card.Title class="text-lg">模型</Card.Title>
           <span class="text-muted-foreground truncate text-sm">
-            ({visibleModels.length} of {$models.length})
+            ({visibleModels.length} / {$models.length})
           </span>
           <span class="text-muted-foreground text-xs uppercase tracking-wide">
-            {readyCount} ready
+            {readyCount} 个就绪
           </span>
         </div>
         <div class="flex items-center gap-2 sm:ml-auto">
@@ -623,8 +623,8 @@
             onclick={handleTogglePause}
             disabled={togglingPause}
             title={$inferencePaused
-              ? "Accept inference requests again"
-              : "Unload all models and reject inference requests until resumed"}
+              ? "恢复接收推理请求"
+              : "卸载所有模型并在恢复前拒绝一切推理请求"}
           >
             {#if togglingPause}
               <Loader2 class="size-3.5 animate-spin" />
@@ -633,7 +633,7 @@
             {:else}
               <Pause class="size-3.5" />
             {/if}
-            {$inferencePaused ? "Resume" : "Pause"}
+            {$inferencePaused ? "恢复推理" : "暂停推理"}
           </Button>
           <Button
             variant="outline"
@@ -647,7 +647,7 @@
             {:else}
               <PowerOff class="size-3.5" />
             {/if}
-            Unload All
+            全部卸载
           </Button>
           {@render displayOptions()}
         </div>
@@ -671,7 +671,7 @@
     <TabsContent value="local" class="mt-2 flex flex-col gap-3 sm:gap-4">
       {#if $groupByClass}
         {#if localClassGroups.length === 0}
-          {@render modelSection("local", "Local models", localModels)}
+          {@render modelSection("local", "本地模型", localModels)}
         {:else}
           {#each localClassGroups as group (group.class)}
             {@render modelSection(
@@ -682,7 +682,7 @@
           {/each}
         {/if}
       {:else}
-        {@render modelSection("local", "Local models", sortedLocalModels)}
+        {@render modelSection("local", "本地模型", sortedLocalModels)}
       {/if}
     </TabsContent>
 

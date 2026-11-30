@@ -101,11 +101,11 @@ export function groupModels(models: Model[], matcher?: ModelMatcher): GroupedMod
 }
 
 /** Group headings, in the order the selector lists them. */
-export const MODEL_GROUP_MATCHING = "Matching Capabilities";
-export const MODEL_GROUP_PROFILE = "Profile";
-export const MODEL_GROUP_SELECTORS = "Selectors";
-export const MODEL_GROUP_LOCAL = "Local";
-export const MODEL_GROUP_PEERS = "Peers";
+export const MODEL_GROUP_MATCHING = "匹配能力";
+export const MODEL_GROUP_PROFILE = "配置方案";
+export const MODEL_GROUP_SELECTORS = "调度选择器";
+export const MODEL_GROUP_LOCAL = "本地模型";
+export const MODEL_GROUP_PEERS = "远程节点";
 
 function optionsFor(models: Model[], group: string, withAliases: boolean): ModelOption[] {
   const options: ModelOption[] = [];

@@ -47,7 +47,7 @@
     size="icon-sm"
     class="mt-2 shrink-0 self-start opacity-60 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 md:opacity-0"
     onclick={() => (isExpanded = true)}
-    title="Expand to edit"
+    title="展开编辑"
     type="button"
     {disabled}
   >

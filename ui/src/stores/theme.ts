@@ -25,17 +25,17 @@ export type ThemeName =
 
 export const themes: { value: ThemeName; label: string }[] = [
   // modern
-  { value: "default", label: "Default" },
-  { value: "ocean", label: "Ocean" },
-  { value: "violet", label: "Violet" },
-  { value: "emerald", label: "Emerald" },
-  { value: "rose", label: "Rose" },
-  { value: "amber", label: "Amber" },
-  { value: "slate", label: "Slate" },
-  { value: "sunset", label: "Sunset" },
+  { value: "default", label: "默认" },
+  { value: "ocean", label: "海洋蓝" },
+  { value: "violet", label: "紫罗兰" },
+  { value: "emerald", label: "翡翠绿" },
+  { value: "rose", label: "玫瑰红" },
+  { value: "amber", label: "琥珀橙" },
+  { value: "slate", label: "石板灰" },
+  { value: "sunset", label: "日落橙" },
   // classic
-  { value: "terminal", label: "Green Terminal" },
-  { value: "mc", label: "Midnight Commander" },
+  { value: "terminal", label: "经典绿终端" },
+  { value: "mc", label: "午夜指挥官" },
   { value: "solarized", label: "Solarized" },
 ];
 

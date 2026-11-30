@@ -36,34 +36,34 @@
     class="flex flex-1 w-full flex-col gap-2 overflow-hidden"
   >
     <TabsList variant="line">
-      <TabsTrigger value="panels">Both</TabsTrigger>
-      <TabsTrigger value="proxy">Proxy</TabsTrigger>
-      <TabsTrigger value="upstream">Upstream</TabsTrigger>
-      <TabsTrigger value="http">HTTP</TabsTrigger>
+      <TabsTrigger value="panels">双栏对照</TabsTrigger>
+      <TabsTrigger value="proxy">Proxy 代理</TabsTrigger>
+      <TabsTrigger value="upstream">Upstream 模型进程</TabsTrigger>
+      <TabsTrigger value="http">HTTP 请求</TabsTrigger>
     </TabsList>
 
     <div class="flex-1 w-full overflow-hidden">
       <TabsContent value="panels" class="h-full">
         <ResizablePanels {direction} storageKey="logviewer-panel-group">
           {#snippet leftPanel()}
-            <LogPanel id="proxy" title="Proxy Logs" logData={$proxyLogs} />
+            <LogPanel id="proxy" title="Proxy 代理日志" logData={$proxyLogs} />
           {/snippet}
           {#snippet rightPanel()}
-            <LogPanel id="upstream" title="Upstream Logs" logData={$upstreamLogs} />
+            <LogPanel id="upstream" title="Upstream 模型进程日志" logData={$upstreamLogs} />
           {/snippet}
         </ResizablePanels>
       </TabsContent>
 
       <TabsContent value="proxy" class="h-full">
-        <LogPanel id="proxy" title="Proxy Logs" logData={$proxyLogs} />
+        <LogPanel id="proxy" title="Proxy 代理日志" logData={$proxyLogs} />
       </TabsContent>
 
       <TabsContent value="upstream" class="h-full">
-        <LogPanel id="upstream" title="Upstream Logs" logData={$upstreamLogs} />
+        <LogPanel id="upstream" title="Upstream 模型进程日志" logData={$upstreamLogs} />
       </TabsContent>
 
       <TabsContent value="http" class="h-full">
-        <LogPanel id="http" title="HTTP Logs" logData={$httpLogs} />
+        <LogPanel id="http" title="HTTP 请求日志" logData={$httpLogs} />
       </TabsContent>
     </div>
   </Tabs>

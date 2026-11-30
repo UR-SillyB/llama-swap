@@ -12,7 +12,7 @@
 
 {#if hasCapture}
   <Button variant="outline" size="xs" {onclick} disabled={loading}>
-    {loading ? "..." : "View"}
+    {loading ? "..." : "查看"}
   </Button>
 {:else}
   <span class="text-muted-foreground">-</span>

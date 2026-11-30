@@ -447,17 +447,17 @@
     <HistoryMenu {history} disabled={isStreaming} onSelect={selectHistory} onCleared={conversation.detach} />
     <ModelSelector
       bind:value={$selectedModelStore}
-      placeholder="Select a model..."
+      placeholder="选择模型..."
       disabled={isStreaming}
       match={{ inputModalities: ["text", "image"], outputModalities: ["text"] }}
     />
     <div class="flex shrink-0 gap-2">
-      <Button variant="outline" size="icon" onclick={() => (showSettings = true)} title="Chat settings">
+      <Button variant="outline" size="icon" onclick={() => (showSettings = true)} title="对话设置">
         <Settings />
       </Button>
-      <Button variant="outline" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="New chat">
+      <Button variant="outline" onclick={newChat} disabled={messages.length === 0 && !isStreaming} title="新建对话">
         <SquarePen />
-        <span class="hidden sm:inline">New Chat</span>
+        <span class="hidden sm:inline">新建对话</span>
       </Button>
     </div>
   </div>
@@ -473,7 +473,7 @@
       style={settingsStyle}
     >
       <Dialog.Header>
-        <Dialog.Title>Chat Settings</Dialog.Title>
+        <Dialog.Title>对话设置</Dialog.Title>
       </Dialog.Header>
 
       <!-- Stacking every setting in one scroll left the system prompt textarea
@@ -481,17 +481,17 @@
          tabs now and only one shows at a time. -->
       <Tabs value="prompt" class="flex flex-col gap-2">
         <TabsList variant="line" class="justify-start">
-          <TabsTrigger value="prompt">Prompt</TabsTrigger>
-          <TabsTrigger value="params">Parameters</TabsTrigger>
-          <TabsTrigger value="history">History</TabsTrigger>
+          <TabsTrigger value="prompt">系统提示词</TabsTrigger>
+          <TabsTrigger value="params">参数</TabsTrigger>
+          <TabsTrigger value="history">历史记录</TabsTrigger>
         </TabsList>
 
         <TabsContent value="prompt">
-          <Label class="sr-only" for="system-prompt">System Prompt</Label>
+          <Label class="sr-only" for="system-prompt">系统提示词</Label>
           <Textarea
             id="system-prompt"
             class="resize-y min-h-24 max-h-[50dvh]"
-            placeholder="You are a helpful assistant..."
+            placeholder="你是一个乐于助人的 AI 助手..."
             rows={5}
             bind:value={$systemPromptStore}
             disabled={isStreaming}
@@ -500,7 +500,7 @@
 
         <TabsContent value="params" class="space-y-4">
           <div>
-            <Label class="mb-1" for="endpoint">Endpoint</Label>
+            <Label class="mb-1" for="endpoint">接口端点</Label>
             <Select.Root
               type="single"
               value={$endpointStore}
@@ -517,12 +517,12 @@
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
               <Label for="temperature">
-                Temperature: {$temperatureStore.toFixed(2)}
+                温度 (Temperature): {$temperatureStore.toFixed(2)}
               </Label>
               <input
                 type="checkbox"
                 class="accent-primary"
-                aria-label="Enable Temperature"
+                aria-label="启用温度参数"
                 bind:checked={$parameterEnabledStore.temperature}
                 disabled={isStreaming}
               />
@@ -538,19 +538,19 @@
               disabled={isStreaming || !$parameterEnabledStore.temperature}
             />
             <div class="text-muted-foreground mt-1 flex justify-between text-xs">
-              <span>Precise (0)</span>
-              <span>Creative (2)</span>
+              <span>精确严谨 (0)</span>
+              <span>富有创意 (2)</span>
             </div>
           </div>
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
               <Label for="top-p">
-                Top P (nucleus): {$topPStore.toFixed(2)}
+                核采样 Top P: {$topPStore.toFixed(2)}
               </Label>
               <input
                 type="checkbox"
                 class="accent-primary"
-                aria-label="Enable Top P"
+                aria-label="启用 Top P"
                 bind:checked={$parameterEnabledStore.topP}
                 disabled={isStreaming}
               />
@@ -566,19 +566,19 @@
               disabled={isStreaming || !$parameterEnabledStore.topP}
             />
             <div class="text-muted-foreground mt-1 flex justify-between text-xs">
-              <span>Narrow (0.01)</span>
-              <span>Off (1)</span>
+              <span>极窄范围 (0.01)</span>
+              <span>关闭限制 (1)</span>
             </div>
           </div>
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
               <Label for="min-p">
-                Min P: {$minPStore.toFixed(2)}
+                最小概率 Min P: {$minPStore.toFixed(2)}
               </Label>
               <input
                 type="checkbox"
                 class="accent-primary"
-                aria-label="Enable Min P"
+                aria-label="启用 Min P"
                 bind:checked={$parameterEnabledStore.minP}
                 disabled={isStreaming}
               />
@@ -593,7 +593,7 @@
               bind:value={$minPStore}
               disabled={isStreaming || !$parameterEnabledStore.minP}
             />
-            <p class="text-muted-foreground mt-1 text-xs">Off at 0. Only sent on /v1/chat/completions.</p>
+            <p class="text-muted-foreground mt-1 text-xs">设为 0 时关闭。仅对 /v1/chat/completions 生效。</p>
           </div>
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
@@ -601,7 +601,7 @@
               <input
                 type="checkbox"
                 class="accent-primary"
-                aria-label="Enable Top K"
+                aria-label="启用 Top K"
                 bind:checked={$parameterEnabledStore.topK}
                 disabled={isStreaming}
               />
@@ -615,21 +615,21 @@
               bind:value={$topKStore}
               disabled={isStreaming || !$parameterEnabledStore.topK}
             />
-            <p class="text-muted-foreground mt-1 text-xs">0 disables it. Not sent on /v1/responses.</p>
+            <p class="text-muted-foreground mt-1 text-xs">设为 0 时禁用。不对 /v1/responses 发送。</p>
           </div>
           <div>
             <div class="mb-1 flex items-center justify-between gap-2">
-              <Label for="max-tokens">Max Tokens</Label>
+              <Label for="max-tokens">最大输出 Token (Max Tokens)</Label>
               <input
                 type="checkbox"
                 class="accent-primary"
-                aria-label="Enable Max Tokens"
+                aria-label="启用 Max Tokens"
                 bind:checked={$parameterEnabledStore.maxTokens}
                 disabled={isStreaming}
               />
             </div>
             <Input id="max-tokens" type="number" min="1" bind:value={$maxTokensStore} disabled={isStreaming || !$parameterEnabledStore.maxTokens} />
-            <p class="text-muted-foreground mt-1 text-xs">Defaults to 4096 for /v1/messages when disabled.</p>
+            <p class="text-muted-foreground mt-1 text-xs">禁用时对 /v1/messages 默认使用 4096。</p>
           </div>
         </TabsContent>
 
@@ -639,14 +639,14 @@
       </Tabs>
 
       <Dialog.Footer>
-        <Button variant="outline" onclick={() => (showSettings = false)}>Done</Button>
+        <Button variant="outline" onclick={() => (showSettings = false)}>完成</Button>
       </Dialog.Footer>
     </Dialog.Content>
   </Dialog.Root>
 
   <!-- Empty state for no models configured -->
   {#if !$hasListedModels}
-    <EmptyState message="No models configured. Add models to your configuration to start chatting." />
+    <EmptyState message="暂无可用模型，请先在配置中添加模型后再开始对话。" />
   {:else}
     <!-- Messages area. The conversation is one centered column, the same
          width as the composer below it, so lines stay readable on a wide
@@ -658,7 +658,7 @@
     >
       {#if messages.length === 0}
         {#if !conversation.loading}
-          <EmptyState full message="Start a conversation by typing a message below." />
+          <EmptyState full message="在下方输入内容开始对话。" />
         {/if}
       {:else}
         <div class="mx-auto w-full max-w-3xl py-2">
@@ -698,7 +698,7 @@
       <ChatComposer
         bind:ref={inputRef}
         bind:value={userInput}
-        placeholder="Type a message..."
+        placeholder="输入消息..."
         onkeydown={handleKeyDown}
         onpaste={handleImagePaste}
         disabled={isStreaming || conversation.loading || !$selectedModelStore}
@@ -714,7 +714,7 @@
                 <div class="relative">
                   <img
                     src={imageUrl}
-                    alt="Attached image {idx + 1}"
+                    alt="附件图片 {idx + 1}"
                     class="size-16 rounded-lg object-cover"
                   />
                   <Button
@@ -722,7 +722,7 @@
                     size="icon-xs"
                     class="absolute -top-1.5 -right-1.5 rounded-full shadow-sm"
                     onclick={() => removeImage(idx)}
-                    title="Remove image"
+                    title="移除图片"
                   >
                     <X class="size-3" />
                   </Button>
@@ -743,8 +743,8 @@
             class="text-muted-foreground shrink-0 rounded-full"
             onclick={() => fileInput?.click()}
             disabled={isStreaming || conversation.loading || !$selectedModelStore}
-            title="Attach image or paste it into the message box"
-            aria-label="Attach image"
+            title="附加图片或直接粘贴到输入框"
+            aria-label="附加图片"
           >
             <Paperclip />
           </Button>

@@ -217,17 +217,17 @@
     const t = activity?.tokens;
     if (!t) return [];
     const rows: [string, string][] = [
-      ["Input", formatTokenCount(t.input_tokens)],
-      ["Output", formatTokenCount(t.output_tokens)],
+      ["输入", formatTokenCount(t.input_tokens)],
+      ["输出", formatTokenCount(t.output_tokens)],
     ];
     // Optional counts are only reported by some servers; the server uses -1
     // for "not reported", so hide those rows rather than showing a negative.
-    if (t.cache_tokens > 0) rows.push(["Cached", t.cache_tokens.toLocaleString()]);
-    if (t.draft_tokens > 0) rows.push(["Draft", t.draft_tokens.toLocaleString()]);
+    if (t.cache_tokens > 0) rows.push(["缓存命中", t.cache_tokens.toLocaleString()]);
+    if (t.draft_tokens > 0) rows.push(["草稿提议", t.draft_tokens.toLocaleString()]);
     if (t.draft_acc_tokens > 0)
-      rows.push(["Draft accepted", t.draft_acc_tokens.toLocaleString()]);
-    rows.push(["Prefill speed", formatSpeed(t.prompt_per_second)]);
-    rows.push(["Decode speed", formatSpeed(t.tokens_per_second)]);
+      rows.push(["草稿接受", t.draft_acc_tokens.toLocaleString()]);
+    rows.push(["预填充速度", formatSpeed(t.prompt_per_second)]);
+    rows.push(["解码速度", formatSpeed(t.tokens_per_second)]);
     return rows;
   });
 
@@ -265,7 +265,7 @@
               {:else}
                 <tr>
                   <td class="px-3 py-1 text-sm text-muted-foreground italic">
-                    (no headers)
+                    (无请求/响应头)
                   </td>
                 </tr>
               {/each}
@@ -287,7 +287,7 @@
 
       <Dialog.Header class="border-b border-border px-4 py-3">
         <Dialog.Title class="text-lg font-bold">
-          Capture #{capture.id}{#if capture.req_path}
+          抓包 #{capture.id}{#if capture.req_path}
             <span class="font-mono text-base font-normal text-muted-foreground">{capture.req_path}</span>{/if}
         </Dialog.Title>
       </Dialog.Header>
@@ -297,9 +297,9 @@
         class="min-h-0 flex-1 overflow-hidden"
       >
         <Tabs.List variant="line" class="mx-4 mt-2 border-b border-border">
-          <Tabs.Trigger value="summary">Summary</Tabs.Trigger>
-          <Tabs.Trigger value="request">Request</Tabs.Trigger>
-          <Tabs.Trigger value="response">Response</Tabs.Trigger>
+          <Tabs.Trigger value="summary">概览</Tabs.Trigger>
+          <Tabs.Trigger value="request">请求</Tabs.Trigger>
+          <Tabs.Trigger value="response">响应</Tabs.Trigger>
         </Tabs.List>
 
         <Tabs.Content
@@ -308,25 +308,25 @@
         >
           {#if activity}
             <section class="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
-              {@render field("Time", formatAbsoluteTime(activity.timestamp))}
-              {@render field("Source", activity.src || "-")}
-              {@render field("Model", activity.model || "-")}
-              {@render field("Task", activity.task || "-")}
+              {@render field("时间", formatAbsoluteTime(activity.timestamp))}
+              {@render field("来源", activity.src || "-")}
+              {@render field("模型", activity.model || "-")}
+              {@render field("任务", activity.task || "-")}
               {@render field(
-                "Status",
+                "状态码",
                 String(activity.resp_status_code),
                 statusClass(activity.resp_status_code),
               )}
-              {@render field("Duration", formatDuration(activity.duration_ms))}
-              {@render field("Response Type", activity.resp_content_type || "-")}
-              {@render field("Request Path", activity.req_path || "-")}
+              {@render field("总耗时", formatDuration(activity.duration_ms))}
+              {@render field("响应类型", activity.resp_content_type || "-")}
+              {@render field("请求路径", activity.req_path || "-")}
             </section>
 
             <section>
               <div
                 class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                Tokens
+                Token 统计
               </div>
               <div class="rounded-md border border-border">
                 <table class="w-full text-sm">
@@ -350,7 +350,7 @@
                 <div
                   class="mb-1 text-xs font-semibold uppercase tracking-wider text-destructive"
                 >
-                  Error
+                  错误信息
                 </div>
                 <div
                   class="rounded-md border border-border bg-background p-3 font-mono whitespace-pre-wrap break-all"
@@ -365,7 +365,7 @@
                 <div
                   class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                 >
-                  Metadata
+                  元数据
                 </div>
                 <div class="rounded-md border border-border">
                   <table class="w-full text-sm">
@@ -386,7 +386,7 @@
             {/if}
           {:else}
             <p class="text-sm text-muted-foreground">
-              No activity record is available for this capture.
+              该抓包没有关联的活动记录。
             </p>
           {/if}
 
@@ -394,7 +394,7 @@
             <div
               class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
-              Capture
+              抓包详情
             </div>
             <div class="rounded-md border border-border">
               <table class="w-full text-sm">
@@ -405,20 +405,20 @@
                   </tr>
                   <tr class="border-b border-border last:border-0">
                     <td class="w-40 px-3 py-1 text-muted-foreground">
-                      Request
+                      请求
                     </td>
                     <td class="px-3 py-1 font-mono break-all">
-                      {reqHeaders.length} headers,
-                      {reqBodySize ? formatFileSize(reqBodySize) : "no body"}
+                      {reqHeaders.length} 个请求头，
+                      {reqBodySize ? formatFileSize(reqBodySize) : "无请求体"}
                     </td>
                   </tr>
                   <tr class="border-b border-border last:border-0">
                     <td class="w-40 px-3 py-1 text-muted-foreground">
-                      Response
+                      响应
                     </td>
                     <td class="px-3 py-1 font-mono break-all">
-                      {respHeaders.length} headers,
-                      {respBodySize ? formatFileSize(respBodySize) : "no body"}
+                      {respHeaders.length} 个响应头，
+                      {respBodySize ? formatFileSize(respBodySize) : "无响应体"}
                     </td>
                   </tr>
                 </tbody>
@@ -435,7 +435,7 @@
             <div
               class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
-              Endpoint
+              请求路径
             </div>
             <div class="rounded-md border border-border bg-background p-3 font-mono break-all">
               {capture.req_path || "-"}
@@ -446,7 +446,7 @@
             <summary
               class="mb-1 cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
             >
-              Headers ({reqHeaders.length})
+              请求头 ({reqHeaders.length})
             </summary>
             {@render headerTable(reqHeaders)}
           </details>
@@ -456,19 +456,19 @@
               <div
                 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                Body{#if reqBodySize} ({formatFileSize(reqBodySize)}){/if}
+                请求体{#if reqBodySize} ({formatFileSize(reqBodySize)}){/if}
               </div>
               <div class="flex gap-1">
                 {#if isRequestJson}
                   <button
                     class="tab-btn"
                     class:tab-btn-active={reqBodyTab === "pretty"}
-                    onclick={() => (reqBodyTab = "pretty")}>Pretty</button
+                    onclick={() => (reqBodyTab = "pretty")}>格式化</button
                   >
                   <button
                     class="tab-btn"
                     class:tab-btn-active={reqBodyTab === "raw"}
-                    onclick={() => (reqBodyTab = "raw")}>Raw</button
+                    onclick={() => (reqBodyTab = "raw")}>原始</button
                   >
                 {/if}
                 <button
@@ -476,16 +476,16 @@
                   onclick={() => copyToClipboard(displayedRequestBody, "req")}
                 >
                   {#if copiedReq}
-                    Copied!
+                    已复制!
                   {:else}
-                    Copy
+                    复制
                   {/if}
                 </button>
               </div>
             </div>
             <div class="rounded-md border border-border bg-background">
               <pre
-                class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedRequestBody || "(empty)"}</pre
+                class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedRequestBody || "(空)"}</pre
               >
             </div>
           </section>
@@ -499,7 +499,7 @@
             <div
               class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
             >
-              Status
+              状态码
             </div>
             <div class="rounded-md border border-border bg-background p-3 font-mono">
               <span class={statusClass(activity?.resp_status_code ?? 0)}>
@@ -517,7 +517,7 @@
             <summary
               class="mb-1 cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
             >
-              Headers ({respHeaders.length})
+              响应头 ({respHeaders.length})
             </summary>
             {@render headerTable(respHeaders)}
           </details>
@@ -527,7 +527,7 @@
               <div
                 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
               >
-                Body{#if respBodySize} ({formatFileSize(respBodySize)}){/if}
+                响应体{#if respBodySize} ({formatFileSize(respBodySize)}){/if}
               </div>
               {#if isResponseImage}
                 <span></span>
@@ -537,21 +537,21 @@
                     <button
                       class="tab-btn"
                       class:tab-btn-active={respBodyTab === "chat"}
-                      onclick={() => (respBodyTab = "chat")}>Chat</button
+                      onclick={() => (respBodyTab = "chat")}>对话视图</button
                     >
                   {/if}
                   {#if isResponseJson}
                     <button
                       class="tab-btn"
                       class:tab-btn-active={respBodyTab === "pretty"}
-                      onclick={() => (respBodyTab = "pretty")}>Pretty</button
+                      onclick={() => (respBodyTab = "pretty")}>格式化</button
                     >
                   {/if}
                   {#if isSSE || isResponseJson}
                     <button
                       class="tab-btn"
                       class:tab-btn-active={respBodyTab === "raw"}
-                      onclick={() => (respBodyTab = "raw")}>Raw</button
+                      onclick={() => (respBodyTab = "raw")}>原始</button
                     >
                   {/if}
                   <button
@@ -559,9 +559,9 @@
                     onclick={() => copyToClipboard(getCopyText(), "resp")}
                   >
                     {#if copiedResp}
-                      Copied!
+                      已复制!
                     {:else}
-                      Copy
+                      复制
                     {/if}
                   </button>
                 </div>
@@ -573,7 +573,7 @@
                 <div class="flex justify-center p-3">
                   <img
                     src={getImageDataUrl(capture.resp_body, responseContentType)}
-                    alt="Response"
+                    alt="响应图像"
                     class="h-auto max-w-full"
                   />
                 </div>
@@ -587,7 +587,7 @@
                         <div
                           class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                         >
-                          Reasoning
+                          思考过程
                         </div>
                         <pre
                           class="font-mono whitespace-pre-wrap break-all text-muted-foreground">{sseChat.reasoning}</pre
@@ -600,7 +600,7 @@
                           <div
                             class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
                           >
-                            Response
+                            正式回复
                           </div>
                         {/if}
                         <pre
@@ -609,24 +609,24 @@
                       </div>
                     {/if}
                     {#if !sseChat.reasoning && !sseChat.content}
-                      <pre class="font-mono">(empty)</pre>
+                      <pre class="font-mono">(空)</pre>
                     {/if}
                   </div>
                 {:else}
                   <pre
-                    class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedResponseBody || "(empty)"}</pre
+                    class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedResponseBody || "(空)"}</pre
                   >
                 {/if}
               </div>
             {:else if responseBodyRaw}
               <div class="rounded-md border border-border bg-background">
                 <div class="p-3 text-sm text-muted-foreground italic">
-                  (binary data - {responseContentType || "unknown content type"})
+                  (二进制数据 - {responseContentType || "未知内容类型"})
                 </div>
               </div>
             {:else}
               <div class="rounded-md border border-border bg-background">
-                <pre class="p-3 text-sm font-mono">(empty)</pre>
+                <pre class="p-3 text-sm font-mono">(空)</pre>
               </div>
             {/if}
           </section>
@@ -635,10 +635,10 @@
 
     {:else}
       <div class="flex flex-col items-center justify-center p-12">
-        <p class="text-lg text-muted-foreground">Capture not found</p>
-        <p class="text-sm text-muted-foreground mt-1">The capture may have expired or was never recorded.</p>
+        <p class="text-lg text-muted-foreground">未找到抓包记录</p>
+        <p class="text-sm text-muted-foreground mt-1">该抓包可能已过期或未被记录。</p>
         <div class="mt-4">
-          <Button variant="outline" onclick={onclose}>Close</Button>
+          <Button variant="outline" onclick={onclose}>关闭</Button>
         </div>
       </div>
     {/if}

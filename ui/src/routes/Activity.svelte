@@ -164,9 +164,9 @@
     >
       <div class="flex flex-wrap items-center gap-2">
         <AlertTriangle class="size-4 shrink-0" />
-        <span class="font-semibold">5m Error Rate: {alertsState.err_rate_5m.toFixed(1)}%</span>
+        <span class="font-semibold">5 分钟错误率: {alertsState.err_rate_5m.toFixed(1)}%</span>
         {#if alertsState.active_count > 0}
-          <span>· {alertsState.active_count} active alert(s)</span>
+          <span>· {alertsState.active_count} 个活跃告警</span>
         {/if}
       </div>
       {#if alertsState.err_rate_5m > 0}
@@ -176,7 +176,7 @@
           class="h-6 px-2 text-xs"
           onclick={() => applyQuickFilter({ status: "error" })}
         >
-          Show Failed
+          仅看失败
         </Button>
       {/if}
     </div>
@@ -186,13 +186,13 @@
     <Card.Root class="mb-4 p-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-3 text-sm">
-          <span class="font-medium">Request Inspection</span>
+          <span class="font-medium">请求诊断分析</span>
           <span class="text-muted-foreground text-xs tabular-nums">
-            Analyzed: {inspect.total_requests} · Errors:
+            已分析: {inspect.total_requests} · 错误:
             <span class={inspect.error_requests > 0 ? "font-semibold text-destructive" : "text-foreground"}>
               {inspect.error_requests} ({inspect.error_rate_percent.toFixed(1)}%)
             </span>
-            · Slow (&ge;{inspect.slow_duration_ms}ms or &le;{inspect.slow_tps} tok/s):
+            · 慢请求 (&ge;{inspect.slow_duration_ms}ms 或 &le;{inspect.slow_tps} tok/s):
             <span class={inspect.slow_requests > 0 ? "font-semibold text-amber-500" : "text-foreground"}>
               {inspect.slow_requests}
             </span>
@@ -207,7 +207,7 @@
             onclick={() => applyQuickFilter({ status: filters.status === "error" ? "" : "error" })}
           >
             <AlertTriangle class="mr-1 size-3.5" />
-            Errors ({inspect.error_requests})
+            错误 ({inspect.error_requests})
           </Button>
           <Button
             variant={filters.maxTPS === "5" ? "default" : "outline"}
@@ -216,7 +216,7 @@
             onclick={() => applyQuickFilter({ maxTPS: filters.maxTPS === "5" ? "" : "5" })}
           >
             <Gauge class="mr-1 size-3.5" />
-            Slow (&le;5 tok/s)
+            慢速 (&le;5 tok/s)
           </Button>
           {#if hasActiveFilters(filters)}
             <Button
@@ -225,7 +225,7 @@
               class="h-7 text-xs"
               onclick={() => setFilters(emptyActivityFilters())}
             >
-              Reset
+              重置
             </Button>
           {/if}
           <a
@@ -233,7 +233,7 @@
             class="border-input bg-background hover:bg-accent inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium"
           >
             <Download class="mr-1 size-3.5" />
-            CSV
+            导出 CSV
           </a>
           <Button
             variant="ghost"
@@ -241,7 +241,7 @@
             class="h-7 text-xs"
             onclick={() => (inspectOpen = !inspectOpen)}
           >
-            {inspectOpen ? "Hide breakdown" : "Breakdown"}
+            {inspectOpen ? "收起明细" : "展开明细"}
             {#if inspectOpen}
               <ChevronUp class="ml-1 size-3.5" />
             {:else}
@@ -255,21 +255,21 @@
         <div class="mt-3 grid gap-4 border-t pt-3 lg:grid-cols-2">
           <div>
             <div class="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wider">
-              Per-Model Speed &amp; Reliability
+              各模型速度与稳定性
             </div>
             {#if inspect.model_summaries.length === 0}
-              <p class="text-muted-foreground text-xs">No requests in current filter.</p>
+              <p class="text-muted-foreground text-xs">当前筛选条件下无请求。</p>
             {:else}
               <div class="overflow-x-auto">
                 <table class="w-full text-xs">
                   <thead>
                     <tr class="text-muted-foreground border-b text-left">
-                      <th class="py-1 pr-2">Model</th>
-                      <th class="py-1 pr-2">Reqs</th>
-                      <th class="py-1 pr-2">Err%</th>
-                      <th class="py-1 pr-2">Avg TTFT</th>
-                      <th class="py-1 pr-2">Avg Decode</th>
-                      <th class="py-1">P95 Dur</th>
+                      <th class="py-1 pr-2">模型</th>
+                      <th class="py-1 pr-2">请求数</th>
+                      <th class="py-1 pr-2">错误率</th>
+                      <th class="py-1 pr-2">平均 TTFT</th>
+                      <th class="py-1 pr-2">平均解码</th>
+                      <th class="py-1">P95 耗时</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -293,7 +293,7 @@
 
           <div>
             <div class="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wider">
-              Top Errors &amp; Status Breakdown
+              高频错误与状态码分布
             </div>
             {#if inspect.status_breakdown.length > 0}
               <div class="mb-2 flex flex-wrap gap-2 text-xs tabular-nums">
@@ -305,7 +305,7 @@
               </div>
             {/if}
             {#if inspect.top_errors.length === 0}
-              <p class="text-muted-foreground text-xs">No errors recorded in current filter.</p>
+              <p class="text-muted-foreground text-xs">当前筛选条件下无错误记录。</p>
             {:else}
               <ul class="space-y-1 text-xs">
                 {#each inspect.top_errors.slice(0, 6) as errItem}
@@ -342,6 +342,6 @@
     {filters}
     onFiltersChange={setFilters}
     cardClass="min-h-[30rem] overflow-auto"
-    emptyMessage="No activity recorded"
+    emptyMessage="暂无请求活动记录"
   />
 </div>

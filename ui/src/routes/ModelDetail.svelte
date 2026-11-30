@@ -52,8 +52,8 @@
 <div class="flex h-full flex-col gap-3 overflow-y-auto p-0 sm:gap-4 sm:p-2">
   {#if !model}
     <Card.Root class="shrink-0 p-6">
-      <p class="text-muted-foreground">Model “{modelId}” not found.</p>
-      <a href="/" class="text-primary hover:underline">Back to Playground</a>
+      <p class="text-muted-foreground">未找到模型 “{modelId}”。</p>
+      <a href="/" class="text-primary hover:underline">返回首页</a>
     </Card.Root>
   {:else}
     <Card.Root class="shrink-0 gap-0 overflow-hidden py-0">
@@ -76,8 +76,8 @@
                 <span class="text-xs tabular-nums">{percent}%</span>
               {/if}
               {#if isReady}
-                <span class="text-xs" title={readySince ? `Ready since ${formatAbsoluteTime(readySince)}` : undefined}>
-                  up {uptime}
+                <span class="text-xs" title={readySince ? `就绪时间: ${formatAbsoluteTime(readySince)}` : undefined}>
+                  已运行 {uptime}
                 </span>
               {/if}
             </div>
@@ -89,8 +89,8 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-muted-foreground hover:text-foreground"
-                title="Open model server"
-                aria-label="Open model server"
+                title="打开模型服务地址"
+                aria-label="打开模型服务地址"
               >
                 <ExternalLink class="size-4" />
               </a>
@@ -106,7 +106,7 @@
         {/if}
         {#if model.aliases && model.aliases.length > 0}
           <div class="text-muted-foreground flex flex-wrap items-center gap-x-1 gap-y-1 text-xs">
-            <span>Aliases:</span>
+            <span>别名:</span>
             {#each model.aliases as alias (alias)}
               <CopyableId value={alias} class="font-mono" />
             {/each}
@@ -130,9 +130,9 @@
 
     <Tabs value="activity" class="min-h-[min(20rem,70vh)] flex-1">
       <TabsList variant="line">
-        <TabsTrigger value="activity">Activity</TabsTrigger>
-        <TabsTrigger value="logs">Logs</TabsTrigger>
-        <TabsTrigger value="details">Details</TabsTrigger>
+        <TabsTrigger value="activity">请求活动</TabsTrigger>
+        <TabsTrigger value="logs">运行日志</TabsTrigger>
+        <TabsTrigger value="details">模型详情</TabsTrigger>
       </TabsList>
 
       <!-- Activity -->

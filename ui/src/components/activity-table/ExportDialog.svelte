@@ -92,13 +92,13 @@
   }
 
   function actionLabel(which: "download" | "copy"): string {
-    if (busy) return "Working…";
+    if (busy) return "处理中…";
     if (which === "download") {
-      if (downloadFeedback === "ok") return "Saved!";
-      return downloadFeedback === "failed" ? "Save failed" : "Download image";
+      if (downloadFeedback === "ok") return "已保存!";
+      return downloadFeedback === "failed" ? "保存失败" : "下载图片";
     }
-    if (copyFeedback === "ok") return "Copied!";
-    return copyFeedback === "failed" ? "Copy failed" : "Copy image";
+    if (copyFeedback === "ok") return "已复制!";
+    return copyFeedback === "failed" ? "复制失败" : "复制图片";
   }
 
   async function ensureBlob(): Promise<Blob> {
@@ -256,9 +256,9 @@
     class="flex max-h-[90vh] w-[90%] flex-col gap-0 p-0 sm:max-w-[90%]"
   >
     <Dialog.Header class="border-border border-b px-4 py-3">
-      <Dialog.Title class="text-lg font-bold">Export</Dialog.Title>
+      <Dialog.Title class="text-lg font-bold">导出</Dialog.Title>
       <Dialog.Description class="text-muted-foreground text-sm">
-        The current page of results as markdown source or a screenshot.
+        将当前页结果导出为 Markdown 源码或表格截图。
       </Dialog.Description>
     </Dialog.Header>
 
@@ -267,7 +267,7 @@
         <Tabs.List>
           <Tabs.Trigger value="markdown">Markdown</Tabs.Trigger>
           <Tabs.Trigger value="screenshot" disabled={!captureScreenshot}>
-            Screenshot
+            截图
           </Tabs.Trigger>
         </Tabs.List>
       </div>
@@ -276,24 +276,23 @@
         <div class="bg-background border-border max-h-[50vh] overflow-auto rounded-md border">
           <pre
             bind:this={preEl}
-            class="p-3 font-mono text-xs whitespace-pre">{markdown || "(no rows)"}</pre>
+            class="p-3 font-mono text-xs whitespace-pre">{markdown || "(无记录)"}</pre>
         </div>
       </Tabs.Content>
 
       <Tabs.Content value="screenshot" class="overflow-auto px-4 py-3">
         <div class="bg-background border-border max-h-[50vh] overflow-auto rounded-md border">
           {#if imageUrl}
-            <img src={imageUrl} alt="Table screenshot" class="block max-w-full" />
+            <img src={imageUrl} alt="表格截图" class="block max-w-full" />
           {:else if preview === "failed"}
-            <div class="text-muted-foreground p-6 text-sm">Failed to render the screenshot.</div>
+            <div class="text-muted-foreground p-6 text-sm">渲染截图失败。</div>
           {:else}
-            <div class="text-muted-foreground p-6 text-sm">Rendering…</div>
+            <div class="text-muted-foreground p-6 text-sm">正在渲染…</div>
           {/if}
         </div>
         {#if copyHint}
           <p class="text-muted-foreground mt-2 text-xs">
-            Programmatic copy needs a secure context (https). Right-click the
-            image and choose "Copy image" or "Save image as".
+            程序化复制剪贴板需要安全上下文 (HTTPS)。请右键点击图片并选择“复制图片”或“图片另存为”。
           </p>
         {/if}
       </Tabs.Content>
@@ -307,10 +306,10 @@
     <Dialog.Footer
       class="border-border bg-card mx-0 mb-0 flex flex-wrap items-center gap-2 border-t px-4 py-3 sm:justify-end"
     >
-      <Button variant="outline" onclick={onclose}>Close</Button>
+      <Button variant="outline" onclick={onclose}>关闭</Button>
       {#if tab === "markdown"}
         <Button onclick={copy} disabled={!markdown}>
-          {status === "copied" ? "Copied!" : status === "failed" ? "Press Ctrl+C" : "Copy markdown"}
+          {status === "copied" ? "已复制!" : status === "failed" ? "请按 Ctrl+C" : "复制 Markdown"}
         </Button>
       {:else}
         <Button

@@ -35,9 +35,9 @@
   import { Play, PowerOff } from "@lucide/svelte";
 
   const WINDOWS = [
-    { label: "5m", ms: 5 * 60_000 },
-    { label: "15m", ms: 15 * 60_000 },
-    { label: "1h", ms: 60 * 60_000 },
+    { label: "5分钟", ms: 5 * 60_000 },
+    { label: "15分钟", ms: 15 * 60_000 },
+    { label: "1小时", ms: 60 * 60_000 },
   ] as const;
   const POLL_MS = 5000;
   const KEEP_MS = 61 * 60_000;
@@ -236,9 +236,9 @@
   const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   function ago(t: number): string {
     const s = Math.max(0, Math.round((to - t) / 1000));
-    if (s < 60) return `${s}s ago`;
+    if (s < 60) return `${s}秒前`;
     const m = Math.floor(s / 60);
-    return `${m}m ${(s % 60).toString().padStart(2, "0")}s ago`;
+    return `${m}分${(s % 60).toString().padStart(2, "0")}秒前`;
   }
 
   // --- GPUs ---
@@ -312,7 +312,7 @@
     }
     const names = new Set(gpuRows.map((r) => shortGpuName(r.dev.name)));
     return {
-      label: names.size === 1 ? `${gpuRows.length} × ${[...names][0]}` : `${gpuRows.length} GPUs`,
+      label: names.size === 1 ? `${gpuRows.length} × ${[...names][0]}` : `${gpuRows.length} 张 GPU`,
       mem: total > 0 && !gpuRows.some((r) => r.off) ? formatUsedTotal(used, total) : null,
       power: havePower ? `${power.toFixed(0)} W` : null,
     };
@@ -374,7 +374,7 @@
   <!-- header -->
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div class="flex items-baseline gap-3">
-      <h2 class="text-xl font-semibold text-foreground">Performance</h2>
+      <h2 class="text-xl font-semibold text-foreground">性能监控</h2>
       {#if $hoverTime !== null}
         <span class="text-sm tabular-nums text-muted-foreground">
           {timeFmt.format($hoverTime)} · {ago($hoverTime)}
@@ -383,25 +383,25 @@
     </div>
     <div class="flex items-center gap-2">
       <SegmentedControl items={WINDOWS} selected={$selectedWindow} onSelect={(i) => ($selectedWindow = i)} />
-      <Button variant="outline" size="sm" onclick={togglePause} title={paused ? "Resume updates" : "Pause updates"}>
+      <Button variant="outline" size="sm" onclick={togglePause} title={paused ? "恢复实时刷新" : "暂停实时刷新"}>
         {#if paused}
-          <Play /> Paused
+          <Play /> 已暂停
         {:else}
           <span class="relative mr-0.5 flex size-2">
             <span class="absolute inline-flex size-full animate-ping rounded-full bg-[var(--perf-1)] opacity-60"></span>
             <span class="relative inline-flex size-2 rounded-full bg-[var(--perf-1)]"></span>
           </span>
-          Live
+          实时
         {/if}
       </Button>
     </div>
   </div>
 
   {#if !loaded}
-    <Card.Root class="p-6 text-sm text-muted-foreground">Loading…</Card.Root>
+    <Card.Root class="p-6 text-sm text-muted-foreground">加载中…</Card.Root>
   {:else if disabled}
     <Card.Root class="p-6 text-sm text-muted-foreground">
-      Performance monitoring is turned off (<code>performance.disabled: true</code> in the config).
+      性能监控已关闭（配置文件中设置了 <code>performance.disabled: true</code>）。
     </Card.Root>
   {:else}
     <!-- GPUs -->
@@ -416,7 +416,7 @@
         {#if gpuOff}
           <span class="flex items-center gap-1 self-center text-xs text-muted-foreground" role="status">
             <PowerOff class="size-3.5" />
-            GPU monitoring paused, no models loaded
+            未加载模型，GPU 监控已暂停
           </span>
         {/if}
       </div>
@@ -424,7 +424,7 @@
       {#if gpuRows.length === 0}
         {#if !gpuOff}
           <Card.Root class="p-4 text-sm text-muted-foreground">
-            No GPU readings. Check the llama-swap logs for monitor errors.
+            暂无 GPU 读数，请检查 llama-swap 日志中是否有监控器报错。
           </Card.Root>
         {/if}
       {:else}
@@ -433,15 +433,15 @@
             <!-- column headers, wide screens only -->
             <div class="gpu-head">
               <div></div>
-              {#if cols.util}<div>Utilization <span class="unit">%</span></div>{/if}
-              {#if cols.mem}<div>Memory</div>{/if}
-              {#if cols.power}<div>Power <span class="unit">W</span></div>{/if}
+              {#if cols.util}<div>利用率 <span class="unit">%</span></div>{/if}
+              {#if cols.mem}<div>显存</div>{/if}
+              {#if cols.power}<div>功耗 <span class="unit">W</span></div>{/if}
               {#if cols.temp}
                 <div class="flex items-center gap-2">
-                  Temp <span class="unit">°C{#if cols.memTemp}&nbsp;core / memory{/if}</span>
+                  温度 <span class="unit">°C{#if cols.memTemp}&nbsp;核心 / 显存{/if}</span>
                 </div>
               {/if}
-              {#if cols.fan}<div>Fan <span class="unit">%</span></div>{/if}
+              {#if cols.fan}<div>风扇 <span class="unit">%</span></div>{/if}
             </div>
 
             {#each gpuRows as r (r.dev.id)}
@@ -462,17 +462,17 @@
                 {#if cols.util}
                   <div class="cell">
                     <div class="readout">
-                      <span class="cell-label">Utilization</span>
+                      <span class="cell-label">利用率</span>
                       <span class="value">{fmtPct(gpuReadout(r, r.util))}<span class="unit">%</span></span>
                     </div>
-                    <TimeChart series={one(r.util)} {from} {to} yMax={100} {maxGap} label="GPU utilization" />
+                    <TimeChart series={one(r.util)} {from} {to} yMax={100} {maxGap} label="GPU 利用率" />
                   </div>
                 {/if}
                 {#if cols.mem}
                   {@const used = gpuReadout(r, r.memUsed)}
                   <div class="cell">
                     <div class="readout">
-                      <span class="cell-label">Memory</span>
+                      <span class="cell-label">显存</span>
                       <span class="value"
                         >{#if used === undefined}–{:else if r.memTotal}{formatUsedTotal(used, r.memTotal).replace(
                             / [GM]iB$/,
@@ -487,23 +487,23 @@
                       {to}
                       yMax={r.memTotal ?? niceMax(maxOf(r.memUsed) ?? 1)}
                       {maxGap}
-                      label="GPU memory used"
+                      label="GPU 显存占用"
                     />
                   </div>
                 {/if}
                 {#if cols.power}
                   <div class="cell">
                     <div class="readout">
-                      <span class="cell-label">Power</span>
+                      <span class="cell-label">功耗</span>
                       <span class="value">{fmtNum(gpuReadout(r, r.power))}<span class="unit">W</span></span>
                     </div>
-                    <TimeChart series={one(r.power)} {from} {to} yMax={powerMax} {maxGap} label="GPU power" />
+                    <TimeChart series={one(r.power)} {from} {to} yMax={powerMax} {maxGap} label="GPU 功耗" />
                   </div>
                 {/if}
                 {#if cols.temp}
                   <div class="cell">
                     <div class="readout">
-                      <span class="cell-label">Temp</span>
+                      <span class="cell-label">温度</span>
                       <span class="value"
                         >{fmtNum(gpuReadout(r, r.temp))}{#if cols.memTemp}<span class="value-2"
                             >/{fmtNum(gpuReadout(r, r.memTemp))}</span
@@ -517,17 +517,17 @@
                       yMin={TEMP_MIN}
                       yMax={tempMax}
                       {maxGap}
-                      label="GPU temperature"
+                      label="GPU 温度"
                     />
                   </div>
                 {/if}
                 {#if cols.fan}
                   <div class="cell">
                     <div class="readout">
-                      <span class="cell-label">Fan</span>
+                      <span class="cell-label">风扇</span>
                       <span class="value">{fmtPct(gpuReadout(r, r.fan))}<span class="unit">%</span></span>
                     </div>
-                    <TimeChart series={one(r.fan, false)} {from} {to} yMax={100} {maxGap} label="GPU fan speed" />
+                    <TimeChart series={one(r.fan, false)} {from} {to} yMax={100} {maxGap} label="GPU 风扇转速" />
                   </div>
                 {/if}
               </div>
@@ -540,9 +540,9 @@
     <!-- System -->
     <section class="space-y-2">
       <div class="flex flex-wrap items-baseline gap-x-3">
-        <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">System</h3>
-        {#if cpus.length}<span class="text-sm text-foreground">{cpus.length} cores</span>{/if}
-        {#if memTotal}<span class="text-sm text-muted-foreground">{formatBytes(memTotal)} memory</span>{/if}
+        <h3 class="text-sm font-semibold uppercase tracking-wide text-muted-foreground">系统资源</h3>
+        {#if cpus.length}<span class="text-sm text-foreground">{cpus.length} 核心</span>{/if}
+        {#if memTotal}<span class="text-sm text-muted-foreground">{formatBytes(memTotal)} 内存</span>{/if}
       </div>
 
       <div class="flex flex-col gap-3">
@@ -551,19 +551,19 @@
             <div class="flex flex-wrap items-baseline justify-between gap-2">
               <div class="flex items-baseline gap-4">
                 <span class="text-sm font-medium">CPU</span>
-                <span class="stat"><span class="value">{fmtPct(readout(cpuAvg))}<span class="unit">%</span></span> avg</span>
+                <span class="stat"><span class="value">{fmtPct(readout(cpuAvg))}<span class="unit">%</span></span> 平均</span>
                 <span class="stat"
-                  ><span class="value">{fmtPct(readout(cpuMax))}<span class="unit">%</span></span> busiest core</span
+                  ><span class="value">{fmtPct(readout(cpuMax))}<span class="unit">%</span></span> 最繁忙核心</span
                 >
               </div>
               <div class="flex items-center gap-3">
                 {#if hoverCore !== null}
                   <span class="text-xs tabular-nums text-muted-foreground">
-                    core {cpus[hoverCore]?.index}: {fmtPct(readout(corePts[hoverCore]))}%
+                    核心 {cpus[hoverCore]?.index}: {fmtPct(readout(corePts[hoverCore]))}%
                   </span>
                 {/if}
-                <span class="legend"><i class="swatch" style:background={C1}></i>avg</span>
-                <span class="legend"><i style:background={C1}></i>busiest core</span>
+                <span class="legend"><i class="swatch" style:background={C1}></i>平均</span>
+                <span class="legend"><i style:background={C1}></i>最繁忙核心</span>
               </div>
             </div>
             <div class="chart-row">
@@ -582,13 +582,13 @@
                   yMax={100}
                   height={40}
                   {maxGap}
-                  label="CPU average and busiest core"
+                  label="CPU 平均及最繁忙核心利用率"
                 />
               </div>
             </div>
             <div class="chart-row">
               <div class="axis">
-                <span class="top-0">core 0</span>
+                <span class="top-0">核心 0</span>
                 <span class="bottom-0">{cpus.length - 1}</span>
               </div>
               <div class="min-w-0 flex-1">
@@ -601,16 +601,16 @@
         <Card.Root class="gap-2 p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <div class="flex items-baseline gap-4">
-              <span class="text-sm font-medium">Memory</span>
+              <span class="text-sm font-medium">内存</span>
               <span class="stat">
                 {#if memTotal && memBreakdown.used !== undefined}
-                  <span class="value">{formatUsedTotal(memBreakdown.used, memTotal)}</span> used
+                  <span class="value">{formatUsedTotal(memBreakdown.used, memTotal)}</span> 已用
                 {:else}–{/if}
               </span>
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-              <span class="legend" title="Memory programs are using, including llama-swap and the models it runs"
-                ><i class="swatch" style:background={C1}></i>apps
+              <span class="legend" title="程序占用的内存，包括 llama-swap 及其运行的模型进程"
+                ><i class="swatch" style:background={C1}></i>应用占用
                 <span class="text-foreground"
                   >{memBreakdown.used === undefined ? "–" : formatBytes(memBreakdown.used)}</span
                 ></span
@@ -618,21 +618,21 @@
               {#if memCacheTop.t.length}
                 <span
                   class="legend"
-                  title="Page cache and buffers the OS can give back to programs when they need it. Model files read with mmap show up here."
-                  ><i class="swatch" style:background={C3}></i>cache
+                  title="系统页面缓存及缓冲区，程序需要时可回收；使用 mmap 加载的模型文件会显示在此处。"
+                  ><i class="swatch" style:background={C3}></i>缓存
                   <span class="text-foreground"
                     >{memBreakdown.cache === undefined ? "–" : formatBytes(memBreakdown.cache)}</span
                   ></span
                 >
               {/if}
-              <span class="legend" title="Memory nothing is using"
-                ><i class="swatch swatch-empty"></i>free
+              <span class="legend" title="完全未被占用的空闲内存"
+                ><i class="swatch swatch-empty"></i>空闲
                 <span class="text-foreground"
                   >{memBreakdown.free === undefined ? "–" : formatBytes(memBreakdown.free)}</span
                 ></span
               >
               {#if swapTotal}
-                <span class="legend">swap <span class="text-foreground">{#if readout(swapUsed) !== undefined}{formatUsedTotal(readout(swapUsed)!, swapTotal)}{:else}–{/if}</span></span>
+                <span class="legend">交换分区 <span class="text-foreground">{#if readout(swapUsed) !== undefined}{formatUsedTotal(readout(swapUsed)!, swapTotal)}{:else}–{/if}</span></span>
               {/if}
             </div>
           </div>
@@ -653,7 +653,7 @@
                 height={72}
                 {maxGap}
                 refs={memTotal ? [{ value: memTotal }] : []}
-                label="Memory used by apps and cache"
+                label="应用与缓存内存占用"
               />
             </div>
           </div>
@@ -664,15 +664,15 @@
         <Card.Root class="gap-2 p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <div class="flex items-baseline gap-4">
-              <span class="text-sm font-medium">Load</span>
+              <span class="text-sm font-medium">系统负载</span>
               <span class="stat tabular-nums">
                 <span class="value">{fmtNum(readout(load1), 2)}</span>
                 {fmtNum(readout(load5), 2)} · {fmtNum(readout(load15), 2)}
               </span>
             </div>
             <div class="flex items-center gap-3">
-              <span class="legend"><i style:background={C1}></i>1 min</span>
-              <span class="legend"><i style:background={C2}></i>15 min</span>
+              <span class="legend"><i style:background={C1}></i>1 分钟</span>
+              <span class="legend"><i style:background={C2}></i>15 分钟</span>
             </div>
           </div>
           <div class="chart-row">
@@ -691,8 +691,8 @@
                 yMax={loadMax}
                 height={56}
                 {maxGap}
-                refs={cpus.length ? [{ value: cpus.length, label: `${cpus.length} cores` }] : []}
-                label="Load average"
+                refs={cpus.length ? [{ value: cpus.length, label: `${cpus.length} 核心` }] : []}
+                label="系统平均负载"
               />
             </div>
           </div>
@@ -702,19 +702,19 @@
         <Card.Root class="gap-2 p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <div class="flex items-baseline gap-4">
-              <span class="text-sm font-medium">Network</span>
+              <span class="text-sm font-medium">网络吞吐</span>
               <span class="stat tabular-nums">
                 <span class="value">↑ {readout(netSent) === undefined ? "–" : formatRate(readout(netSent)!)}</span>
-                sent
+                发送
               </span>
               <span class="stat tabular-nums">
                 <span class="value">↓ {readout(netRecv) === undefined ? "–" : formatRate(readout(netRecv)!)}</span>
-                received
+                接收
               </span>
             </div>
             <div class="flex items-center gap-3">
-              <span class="legend"><i class="swatch" style:background={C2}></i>sent</span>
-              <span class="legend"><i class="swatch" style:background={C1}></i>received</span>
+              <span class="legend"><i class="swatch" style:background={C2}></i>发送</span>
+              <span class="legend"><i class="swatch" style:background={C1}></i>接收</span>
               <span class="legend">{nets.map((n) => n.name).join(", ")}</span>
             </div>
           </div>
@@ -737,7 +737,7 @@
                 height={80}
                 {maxGap}
                 refs={[{ value: 0 }]}
-                label="Network throughput, sent above zero and received below"
+                label="网络吞吐量（上方发送，下方接收）"
               />
             </div>
           </div>
@@ -746,14 +746,14 @@
         {#if envInfo}
           <Card.Root class="gap-3 p-4">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <span class="text-sm font-medium">Host Environment &amp; Processes</span>
+              <span class="text-sm font-medium">宿主环境与进程监控</span>
               <span class="text-xs text-muted-foreground">
                 {envInfo.os} ({envInfo.arch}) · {envInfo.environment}{envInfo.environment_name ? ` (${envInfo.environment_name})` : ""}
                 {#if envInfo.host.temp_celsius !== undefined}
-                  · Temp {envInfo.host.temp_celsius.toFixed(1)}°C
+                  · 温度 {envInfo.host.temp_celsius.toFixed(1)}°C
                 {/if}
                 {#if envInfo.host.mem_commit_used_bytes !== undefined && envInfo.host.mem_commit_limit_bytes}
-                  · Commit {formatUsedTotal(envInfo.host.mem_commit_used_bytes, envInfo.host.mem_commit_limit_bytes)} ({(envInfo.host.mem_commit_percent ?? 0).toFixed(0)}%)
+                  · 提交内存 {formatUsedTotal(envInfo.host.mem_commit_used_bytes, envInfo.host.mem_commit_limit_bytes)} ({(envInfo.host.mem_commit_percent ?? 0).toFixed(0)}%)
                 {/if}
               </span>
             </div>
@@ -764,14 +764,14 @@
                 <div class="mt-1 font-semibold tabular-nums">
                   RSS {envInfo.server.process_rss_bytes ? formatBytes(envInfo.server.process_rss_bytes) : formatBytes(envInfo.server.go_alloc_bytes)}
                   · CPU {(envInfo.server.process_cpu_percent ?? 0).toFixed(1)}%
-                  · {envInfo.server.inflight_count} inflight
+                  · {envInfo.server.inflight_count} 个进行中请求
                 </div>
               </div>
               {#each envInfo.models as mp (mp.model)}
                 <div class="rounded-md border bg-muted/20 p-3 text-xs">
                   <div class="font-medium">{mp.model} ({mp.state})</div>
                   <div class="text-muted-foreground mt-1 tabular-nums">
-                    PID {mp.pid || "-"} · RSS {mp.rss_bytes ? formatBytes(mp.rss_bytes) : "-"} · CPU {(mp.cpu_percent ?? 0).toFixed(1)}% · {mp.inflight} inflight
+                    PID {mp.pid || "-"} · RSS {mp.rss_bytes ? formatBytes(mp.rss_bytes) : "-"} · CPU {(mp.cpu_percent ?? 0).toFixed(1)}% · {mp.inflight} 个进行中
                   </div>
                 </div>
               {/each}
@@ -779,7 +779,7 @@
 
             {#if envInfo.disks.length > 0}
               <div class="space-y-2 border-t pt-3">
-                <div class="text-xs font-medium text-muted-foreground">Disk Storage</div>
+                <div class="text-xs font-medium text-muted-foreground">磁盘存储</div>
                 <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {#each envInfo.disks as d (d.mount)}
                     <div class="rounded-md border p-2.5 text-xs">
@@ -794,7 +794,7 @@
                         ></div>
                       </div>
                       <div class="text-muted-foreground mt-1 tabular-nums">
-                        {formatUsedTotal(d.used_bytes, d.total_bytes)} ({formatBytes(d.free_bytes)} free)
+                        {formatUsedTotal(d.used_bytes, d.total_bytes)}（剩余 {formatBytes(d.free_bytes)}）
                       </div>
                     </div>
                   {/each}
@@ -804,18 +804,18 @@
 
             {#if envInfo.gpus && envInfo.gpus.some((g) => g.clock_sm_mhz || g.pstate || g.throttled !== undefined)}
               <div class="space-y-2 border-t pt-3">
-                <div class="text-xs font-medium text-muted-foreground">GPU Clocks, P-State &amp; Compute Processes</div>
+                <div class="text-xs font-medium text-muted-foreground">GPU 频率、P-State 与计算进程</div>
                 <div class="grid gap-2 sm:grid-cols-2">
                   {#each envInfo.gpus as gpu (gpu.id)}
                     <div class="rounded-md border p-2.5 text-xs tabular-nums">
                       <div class="flex items-center justify-between gap-2">
                         <span class="font-medium">{gpu.name}</span>
                         <span class={gpu.throttled ? "font-semibold text-destructive" : "text-muted-foreground"}>
-                          {gpu.pstate ? `${gpu.pstate} · ` : ""}{gpu.throttled ? `THROTTLED (${gpu.throttle_reason || "hw"})` : "No throttle"}
+                          {gpu.pstate ? `${gpu.pstate} · ` : ""}{gpu.throttled ? `已降频 (${gpu.throttle_reason || "硬件限制"})` : "无降频"}
                         </span>
                       </div>
                       <div class="text-muted-foreground mt-1">
-                        SM {gpu.clock_sm_mhz ? `${gpu.clock_sm_mhz.toFixed(0)} MHz` : "-"} · Mem {gpu.clock_mem_mhz ? `${gpu.clock_mem_mhz.toFixed(0)} MHz` : "-"}
+                        核心频率 {gpu.clock_sm_mhz ? `${gpu.clock_sm_mhz.toFixed(0)} MHz` : "-"} · 显存频率 {gpu.clock_mem_mhz ? `${gpu.clock_mem_mhz.toFixed(0)} MHz` : "-"}
                       </div>
                     </div>
                   {/each}
@@ -836,37 +836,37 @@
 
         <Card.Root class="gap-3 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-sm font-medium">Persisted History &amp; Cross-OS Comparison</span>
+            <span class="text-sm font-medium">持久化历史与跨系统对比</span>
             <div class="flex flex-wrap items-center gap-2 text-xs">
               <select
                 class="bg-background rounded border px-2 py-1"
                 bind:value={historyMetric}
                 onchange={() => void loadLongTermData()}
               >
-                <option value="gpu.util">GPU Util (%)</option>
-                <option value="gpu.temp">GPU Temp (°C)</option>
-                <option value="gpu.mem.used">GPU VRAM (bytes)</option>
-                <option value="cpu.util">CPU Util (%)</option>
-                <option value="mem.used">RAM Used (bytes)</option>
-                <option value="mem.commit.used">Win Commit Used</option>
-                <option value="system.temp">System Temp (°C)</option>
+                <option value="gpu.util">GPU 利用率 (%)</option>
+                <option value="gpu.temp">GPU 温度 (°C)</option>
+                <option value="gpu.mem.used">GPU 显存 (字节)</option>
+                <option value="cpu.util">CPU 利用率 (%)</option>
+                <option value="mem.used">物理内存已用 (字节)</option>
+                <option value="mem.commit.used">Windows 提交内存</option>
+                <option value="system.temp">系统温度 (°C)</option>
               </select>
               <select
                 class="bg-background rounded border px-2 py-1"
                 bind:value={historyHours}
                 onchange={() => void loadLongTermData()}
               >
-                <option value={1}>1h (raw)</option>
-                <option value={6}>6h (1m)</option>
-                <option value={24}>24h (1m)</option>
-                <option value={168}>7d (1h)</option>
+                <option value={1}>1 小时 (原始)</option>
+                <option value={6}>6 小时 (1分钟)</option>
+                <option value={24}>24 小时 (1分钟)</option>
+                <option value={168}>7 天 (1小时)</option>
               </select>
               <select
                 class="bg-background rounded border px-2 py-1"
                 bind:value={historyOS}
                 onchange={() => void loadLongTermData()}
               >
-                <option value="">All OS</option>
+                <option value="">全部系统</option>
                 <option value="windows">Windows</option>
                 <option value="linux">Linux</option>
                 <option value="darwin">macOS</option>
@@ -876,7 +876,7 @@
 
           {#if historyParsed.series.length === 0}
             <p class="text-muted-foreground text-xs">
-              No persisted samples in this window yet (samples are written every 15s when enabled).
+              当前时间窗口暂无持久化采样数据（启用后每 15 秒自动记录一次）。
             </p>
           {:else}
             <div class="flex flex-wrap items-center gap-3 text-xs">
@@ -886,7 +886,7 @@
                 </span>
               {/each}
               <span class="text-muted-foreground ml-auto tabular-nums">
-                max {historyMetric.includes(".used") ? formatBytes(historyParsed.yMax) : historyParsed.yMax.toFixed(0)}
+                最大值 {historyMetric.includes(".used") ? formatBytes(historyParsed.yMax) : historyParsed.yMax.toFixed(0)}
               </span>
             </div>
             <TimeChart
@@ -896,18 +896,18 @@
               yMax={historyParsed.yMax}
               height={72}
               maxGap={historyHours > 48 ? 7200_000 : historyHours > 2 ? 180_000 : 60_000}
-              label="Cross-OS persisted metric series"
+              label="跨系统持久化指标曲线"
             />
           {/if}
         </Card.Root>
 
         <Card.Root class="gap-3 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-sm font-medium">Alerts &amp; Operational Events</span>
+            <span class="text-sm font-medium">告警与运维事件</span>
             {#if alertsInfo}
               <span class="text-xs text-muted-foreground tabular-nums">
-                5m Err Rate: <span class={alertsInfo.err_rate_5m > 0 ? "font-semibold text-amber-500" : ""}>{alertsInfo.err_rate_5m.toFixed(1)}%</span>
-                · {alertsInfo.active_count} active / {alertsInfo.rules.length} rules
+                5 分钟错误率: <span class={alertsInfo.err_rate_5m > 0 ? "font-semibold text-amber-500" : ""}>{alertsInfo.err_rate_5m.toFixed(1)}%</span>
+                · 触发 {alertsInfo.active_count} / 共 {alertsInfo.rules.length} 条规则
               </span>
             {/if}
           </div>
@@ -919,12 +919,12 @@
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-medium">{rule.name}</span>
                     <span class={`rounded px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase ${rule.active ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}>
-                      {rule.active ? "firing" : "ok"}
+                      {rule.active ? "告警中" : "正常"}
                     </span>
                   </div>
                   <div class="text-muted-foreground mt-1 tabular-nums">
                     {rule.metric} {rule.op} {rule.threshold} ({rule.for_seconds}s)
-                    {#if rule.value !== undefined} · cur {rule.value.toFixed(1)}{/if}
+                    {#if rule.value !== undefined} · 当前 {rule.value.toFixed(1)}{/if}
                   </div>
                 </div>
               {/each}
@@ -932,7 +932,7 @@
           {/if}
 
           {#if opsEvents.length === 0}
-            <p class="text-muted-foreground text-xs">No operational events recorded yet.</p>
+            <p class="text-muted-foreground text-xs">暂无运维事件记录。</p>
           {:else}
             <div class="max-h-56 divide-y overflow-y-auto rounded-md border text-xs">
               {#each opsEvents as ev (ev.id || `${ev.timestamp}-${ev.event_type}-${ev.model}`)}

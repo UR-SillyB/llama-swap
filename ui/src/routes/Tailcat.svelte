@@ -13,7 +13,7 @@
   import { peerConfigYaml } from "../lib/tailcatPeerConfig";
 
   const DOTS_MASK = "•".repeat(24);
-  const REDACTED_TOKEN = "(redacted)";
+  const REDACTED_TOKEN = "(已隐藏)";
 
   const storedPageSize = persistentStore<number>("tailcat-activity-page-size", 25);
   let rows = $state<ActivityLogEntry[]>([]);
@@ -100,13 +100,13 @@
       {#if $tailcatStatus.enabled && $tailcatStatus.address}
         <Tabs value="token">
           <TabsList variant="line">
-            <TabsTrigger value="token">Token</TabsTrigger>
-            <TabsTrigger value="peer-config">Peer Config</TabsTrigger>
+            <TabsTrigger value="token">连接令牌</TabsTrigger>
+            <TabsTrigger value="peer-config">节点配置</TabsTrigger>
           </TabsList>
 
           <TabsContent value="token" class="mt-4 space-y-2">
             <p class="text-muted-foreground text-sm">
-              Treat this case-sensitive token like a capability: anyone holding it can attempt to connect.
+              此令牌区分大小写，请妥善保管：任何持有该令牌的人均可尝试连接到此节点。
             </p>
             <div class="relative">
               <code class="bg-muted block overflow-x-auto rounded-md px-3 py-2 pr-18 text-xs">
@@ -117,7 +117,7 @@
                   variant="secondary"
                   size="icon-sm"
                   onclick={() => (tokenRevealed = !tokenRevealed)}
-                  aria-label={tokenRevealed ? "Hide Tailcat connection token" : "Reveal Tailcat connection token"}
+                  aria-label={tokenRevealed ? "隐藏 Tailcat 连接令牌" : "显示 Tailcat 连接令牌"}
                 >
                   {#if tokenRevealed}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
                 </Button>
@@ -125,7 +125,7 @@
                   variant="secondary"
                   size="icon-sm"
                   onclick={copyAddress}
-                  aria-label="Copy Tailcat connection token"
+                  aria-label="复制 Tailcat 连接令牌"
                 >
                   {#if copied}<Check class="size-4 text-green-600" />{:else}<Copy class="size-4" />{/if}
                 </Button>
@@ -136,12 +136,11 @@
           <TabsContent value="peer-config" class="mt-4 space-y-2">
             {#if $tailcatStatus.models.length === 0}
               <p class="text-muted-foreground text-sm">
-                This Tailcat listener isn't exposing any models yet, so there's nothing to share.
+                此 Tailcat 监听器尚未暴露任何模型，暂无可分享的配置。
               </p>
             {:else}
               <p class="text-muted-foreground text-sm">
-                Copy a ready-to-paste <code>peers</code> entry, including the exposed models, for a friend to add to
-                their own config so they can route requests through this server.
+                复制即可粘贴的 <code>peers</code> 配置片段（含已暴露模型列表），供其他设备写入其配置文件以通过本服务路由请求。
               </p>
               <div class="relative">
                 <code class="bg-muted block overflow-x-auto rounded-md px-3 py-2 pr-18 text-xs whitespace-pre"
@@ -155,7 +154,7 @@
                     variant="secondary"
                     size="icon-sm"
                     onclick={() => (configRevealed = !configRevealed)}
-                    aria-label={configRevealed ? "Hide connection token" : "Reveal connection token"}
+                    aria-label={configRevealed ? "隐藏连接令牌" : "显示连接令牌"}
                   >
                     {#if configRevealed}<EyeOff class="size-4" />{:else}<Eye class="size-4" />{/if}
                   </Button>
@@ -163,7 +162,7 @@
                     variant="secondary"
                     size="icon-sm"
                     onclick={copyPeerConfig}
-                    aria-label="Copy peer configuration"
+                    aria-label="复制节点配置"
                   >
                     {#if configCopied}<Check class="size-4 text-green-600" />{:else}<Copy class="size-4" />{/if}
                   </Button>
@@ -173,7 +172,7 @@
           </TabsContent>
         </Tabs>
       {:else}
-        <p class="text-muted-foreground text-sm">Tailcat is not currently available.</p>
+        <p class="text-muted-foreground text-sm">Tailcat 组网当前不可用。</p>
       {/if}
     </Card.Content>
   </Card.Root>
@@ -194,8 +193,8 @@
     {sort}
     {order}
     onSortChange={setSort}
-    title="Tailcat activity"
-    emptyMessage="No Tailcat activity recorded"
+    title="Tailcat 远程活动"
+    emptyMessage="暂无 Tailcat 请求活动记录"
     cardClass="min-h-[30rem] overflow-auto"
   />
 </div>

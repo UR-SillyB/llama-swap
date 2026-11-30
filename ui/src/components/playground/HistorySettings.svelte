@@ -41,26 +41,25 @@
 
 <div class="space-y-4">
   <div>
-    <Label class="mb-1" for="history-limit">Conversations to keep</Label>
+    <Label class="mb-1" for="history-limit">保留对话数量上限</Label>
     <Input id="history-limit" type="number" min="0" max="100" step="1" value={$limit} oninput={onInput} />
     <p class="text-muted-foreground mt-1 text-xs">
-      1 keeps the last conversation. 0 saves nothing, so every visit starts a new chat. Images count toward
-      browser storage.
+      设为 1 仅保留最近一次对话；设为 0 不保存任何历史，每次打开均为新对话。对话中的图片会占用浏览器存储空间。
     </p>
   </div>
 
   {#if !$available}
-    <p class="text-destructive text-xs">This browser does not allow storing history, so nothing is saved.</p>
+    <p class="text-destructive text-xs">当前浏览器不支持本地存储，无法保存对话历史。</p>
   {:else if $saveError}
-    <p class="text-destructive text-xs">The last conversation did not fit in browser storage and was not saved.</p>
+    <p class="text-destructive text-xs">上一段对话体积超出浏览器存储配额，未能保存。</p>
   {/if}
 
   <div class="flex items-center gap-2">
     {#if confirming}
-      <Button variant="destructive" onclick={clear}>Erase all history</Button>
-      <Button variant="outline" onclick={() => (confirming = false)}>Cancel</Button>
+      <Button variant="destructive" onclick={clear}>确认清空全部历史</Button>
+      <Button variant="outline" onclick={() => (confirming = false)}>取消</Button>
     {:else}
-      <Button variant="outline" {disabled} onclick={() => (confirming = true)}>Clear history</Button>
+      <Button variant="outline" {disabled} onclick={() => (confirming = true)}>清空历史记录</Button>
     {/if}
   </div>
 </div>

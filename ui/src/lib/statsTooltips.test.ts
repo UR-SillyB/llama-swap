@@ -17,9 +17,9 @@ describe("statsTooltips", () => {
 
   it("explains the ~ on estimated values", () => {
     const approx = { approxTokens: true, approxTimings: true };
-    expect(phaseValueTooltip("reasoning", "tokens", approx)).toMatch(/~ Estimated.*split/);
-    expect(phaseValueTooltip("generation", "tokens", approx)).toMatch(/~ Estimated from streamed chunks/);
-    expect(phaseValueTooltip("prompt", "time", approx)).toMatch(/first token.*browser/);
-    expect(phaseValueTooltip("response", "speed", approx)).toMatch(/~ Derived/);
+    expect(phaseValueTooltip("reasoning", "tokens", approx)).toMatch(/~ 估算值.*划分/);
+    expect(phaseValueTooltip("generation", "tokens", approx)).toMatch(/~ 根据流式分片临时估算/);
+    expect(phaseValueTooltip("prompt", "time", approx)).toMatch(/首字延迟.*浏览器/);
+    expect(phaseValueTooltip("response", "speed", approx)).toMatch(/~ 基于估算值推导/);
   });
 });
