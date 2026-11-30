@@ -136,6 +136,15 @@ type CompatConfig struct {
 	IgnoreWebsockets bool `yaml:"ignoreWebsockets"`
 }
 
+// ModelRestartConfig configures crash auto-restart backoff and circuit breaking.
+type ModelRestartConfig struct {
+	Enabled         bool  `yaml:"enabled"`
+	BackoffSeconds  []int `yaml:"backoffSeconds"`
+	MaxCrashes      int   `yaml:"maxCrashes"`
+	WindowSeconds   int   `yaml:"windowSeconds"`
+	CooldownSeconds int   `yaml:"cooldownSeconds"`
+}
+
 type ModelConfig struct {
 	Cmd           string   `yaml:"cmd"`
 	CmdStop       string   `yaml:"cmdStop"`
@@ -187,6 +196,9 @@ type ModelConfig struct {
 
 	// Capabilities defines what modalities and features the model supports.
 	Capabilities ModelCapConfig `yaml:"capabilities"`
+
+	// Restart configures automatic restart backoff and crash circuit breaker.
+	Restart *ModelRestartConfig `yaml:"restart"`
 
 	// Copy of HealthCheckTimeout from global config
 	HealthCheckTimeout int `yaml:"healthCheckTimeout"`

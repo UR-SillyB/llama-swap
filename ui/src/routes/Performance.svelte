@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { fetchPerformance } from "../stores/api";
+  import { fetchEnvironment, fetchPerformance, getAlerts, getOpsEventsHistory, getPerfSeries, opsEventRevision } from "../stores/api";
   import { persistentStore } from "../stores/persistent";
-  import type { PerfDevice } from "../lib/types";
+  import type { AlertsResponse, EnvironmentResponse, OpsEvent, PerfDevice, PerfSeriesResponse } from "../lib/types";
   import {
     type Points,
     type PerfStore,
@@ -44,6 +44,13 @@
 
   const selectedWindow = persistentStore("perf-window", 0);
   let store = $state<PerfStore>(emptyStore());
+  let envInfo = $state<EnvironmentResponse | null>(null);
+  let alertsInfo = $state<AlertsResponse | null>(null);
+  let opsEvents = $state<OpsEvent[]>([]);
+  let historyMetric = $state("gpu.util");
+  let historyHours = $state(24);
+  let historyOS = $state("");
+  let historyResp = $state<PerfSeriesResponse | null>(null);
   let loaded = $state(false);
   let disabled = $state(false);
   // monitors paused until a model loads (unless disableIdlePause)
@@ -54,8 +61,26 @@
   let to = $state(Date.now());
   const from = $derived(to - WINDOWS[Math.min($selectedWindow, WINDOWS.length - 1)].ms);
 
+  async function loadLongTermData() {
+    const [alerts, events, hist] = await Promise.all([
+      getAlerts().catch(() => null),
+      getOpsEventsHistory(30).catch(() => []),
+      getPerfSeries({ metric: historyMetric, hours: historyHours, os: historyOS || undefined }).catch(() => null),
+    ]);
+    if (alerts) alertsInfo = alerts;
+    opsEvents = events;
+    if (hist) historyResp = hist;
+  }
+
   async function poll() {
-    const resp = await fetchPerformance(store.latest || undefined);
+    const [resp, env] = await Promise.all([
+      fetchPerformance(store.latest || undefined),
+      fetchEnvironment(),
+    ]);
+    if (env && !paused) {
+      envInfo = env;
+    }
+    void loadLongTermData();
     // a request started before Pause must not move the paused window
     if (!resp || paused) return;
     // keep polling while off, so the page recovers when it is turned on
@@ -83,6 +108,9 @@
   onMount(() => {
     poll();
     schedule();
+    const unsubOps = opsEventRevision.subscribe(() => {
+      void loadLongTermData();
+    });
     const onVisibility = () => {
       if (!document.hidden && !paused) poll();
       schedule();
@@ -90,8 +118,62 @@
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       if (timer) clearInterval(timer);
+      unsubOps();
       document.removeEventListener("visibilitychange", onVisibility);
       hoverTime.set(null);
+    };
+  });
+
+  const historyParsed = $derived.by(() => {
+    const pts = historyResp?.series ?? [];
+    if (pts.length === 0) {
+      const now = Date.now();
+      return { from: now - historyHours * 3600_000, to: now, yMax: 100, series: [] as Array<{ os: string; color: string; chartSeries: ChartSeries }> };
+    }
+    const byKey = new Map<string, { os: string; tsMap: Map<number, number> }>();
+    let minT = Infinity;
+    let maxT = -Infinity;
+    let maxV = 0;
+    for (const p of pts) {
+      const t = Date.parse(p.timestamp);
+      if (!Number.isFinite(t)) continue;
+      if (t < minT) minT = t;
+      if (t > maxT) maxT = t;
+      const v = p.value;
+      if (v > maxV) maxV = v;
+      let group = byKey.get(p.os);
+      if (!group) {
+        group = { os: p.os, tsMap: new Map() };
+        byKey.set(p.os, group);
+      }
+      group.tsMap.set(t, v);
+    }
+    const osColor = (osName: string): string => {
+      if (osName === "windows") return "var(--perf-1)";
+      if (osName === "linux") return "var(--perf-2)";
+      return "var(--perf-3)";
+    };
+    const out: Array<{ os: string; color: string; chartSeries: ChartSeries }> = [];
+    for (const [osName, g] of byKey.entries()) {
+      const sortedT = [...g.tsMap.keys()].sort((a, b) => a - b);
+      const points: Points = {
+        t: sortedT,
+        v: sortedT.map((k) => g.tsMap.get(k) ?? 0),
+      };
+      const color = osColor(osName);
+      out.push({
+        os: osName,
+        color,
+        chartSeries: { points, color, fill: byKey.size === 1 },
+      });
+    }
+    const isPercent = historyMetric.endsWith(".util");
+    const yMax = isPercent ? 100 : niceMax(maxV || 100);
+    return {
+      from: minT === Infinity ? Date.now() - historyHours * 3600_000 : minT,
+      to: maxT <= minT ? minT + 60_000 : maxT,
+      yMax,
+      series: out,
     };
   });
 
@@ -659,6 +741,214 @@
               />
             </div>
           </div>
+        </Card.Root>
+
+        {#if envInfo}
+          <Card.Root class="gap-3 p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+              <span class="text-sm font-medium">Host Environment &amp; Processes</span>
+              <span class="text-xs text-muted-foreground">
+                {envInfo.os} ({envInfo.arch}) · {envInfo.environment}{envInfo.environment_name ? ` (${envInfo.environment_name})` : ""}
+                {#if envInfo.host.temp_celsius !== undefined}
+                  · Temp {envInfo.host.temp_celsius.toFixed(1)}°C
+                {/if}
+                {#if envInfo.host.mem_commit_used_bytes !== undefined && envInfo.host.mem_commit_limit_bytes}
+                  · Commit {formatUsedTotal(envInfo.host.mem_commit_used_bytes, envInfo.host.mem_commit_limit_bytes)} ({(envInfo.host.mem_commit_percent ?? 0).toFixed(0)}%)
+                {/if}
+              </span>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div class="rounded-md border bg-muted/20 p-3 text-xs">
+                <div class="text-muted-foreground">llama-swap (PID {envInfo.server.pid})</div>
+                <div class="mt-1 font-semibold tabular-nums">
+                  RSS {envInfo.server.process_rss_bytes ? formatBytes(envInfo.server.process_rss_bytes) : formatBytes(envInfo.server.go_alloc_bytes)}
+                  · CPU {(envInfo.server.process_cpu_percent ?? 0).toFixed(1)}%
+                  · {envInfo.server.inflight_count} inflight
+                </div>
+              </div>
+              {#each envInfo.models as mp (mp.model)}
+                <div class="rounded-md border bg-muted/20 p-3 text-xs">
+                  <div class="font-medium">{mp.model} ({mp.state})</div>
+                  <div class="text-muted-foreground mt-1 tabular-nums">
+                    PID {mp.pid || "-"} · RSS {mp.rss_bytes ? formatBytes(mp.rss_bytes) : "-"} · CPU {(mp.cpu_percent ?? 0).toFixed(1)}% · {mp.inflight} inflight
+                  </div>
+                </div>
+              {/each}
+            </div>
+
+            {#if envInfo.disks.length > 0}
+              <div class="space-y-2 border-t pt-3">
+                <div class="text-xs font-medium text-muted-foreground">Disk Storage</div>
+                <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {#each envInfo.disks as d (d.mount)}
+                    <div class="rounded-md border p-2.5 text-xs">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="truncate font-mono font-medium" title={d.mount}>{d.mount}</span>
+                        <span class="tabular-nums text-muted-foreground">{d.used_percent.toFixed(1)}%</span>
+                      </div>
+                      <div class="bg-muted mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
+                        <div
+                          class="h-full bg-[var(--perf-1)]"
+                          style:width={`${Math.min(100, Math.max(0, d.used_percent)).toFixed(1)}%`}
+                        ></div>
+                      </div>
+                      <div class="text-muted-foreground mt-1 tabular-nums">
+                        {formatUsedTotal(d.used_bytes, d.total_bytes)} ({formatBytes(d.free_bytes)} free)
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            {/if}
+
+            {#if envInfo.gpus && envInfo.gpus.some((g) => g.clock_sm_mhz || g.pstate || g.throttled !== undefined)}
+              <div class="space-y-2 border-t pt-3">
+                <div class="text-xs font-medium text-muted-foreground">GPU Clocks, P-State &amp; Compute Processes</div>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  {#each envInfo.gpus as gpu (gpu.id)}
+                    <div class="rounded-md border p-2.5 text-xs tabular-nums">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-medium">{gpu.name}</span>
+                        <span class={gpu.throttled ? "font-semibold text-destructive" : "text-muted-foreground"}>
+                          {gpu.pstate ? `${gpu.pstate} · ` : ""}{gpu.throttled ? `THROTTLED (${gpu.throttle_reason || "hw"})` : "No throttle"}
+                        </span>
+                      </div>
+                      <div class="text-muted-foreground mt-1">
+                        SM {gpu.clock_sm_mhz ? `${gpu.clock_sm_mhz.toFixed(0)} MHz` : "-"} · Mem {gpu.clock_mem_mhz ? `${gpu.clock_mem_mhz.toFixed(0)} MHz` : "-"}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+                {#if envInfo.gpu_procs && envInfo.gpu_procs.length > 0}
+                  <div class="flex flex-wrap gap-2 text-xs">
+                    {#each envInfo.gpu_procs as gp (`${gp.pid}-${gp.gpu_uuid}`)}
+                      <span class="rounded border bg-muted/20 px-2 py-1 font-mono tabular-nums">
+                        PID {gp.pid} · {gp.name.split(/[\\/]/).pop()} · {gp.used_mib.toFixed(0)} MiB
+                      </span>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+          </Card.Root>
+        {/if}
+
+        <Card.Root class="gap-3 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-medium">Persisted History &amp; Cross-OS Comparison</span>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                class="bg-background rounded border px-2 py-1"
+                bind:value={historyMetric}
+                onchange={() => void loadLongTermData()}
+              >
+                <option value="gpu.util">GPU Util (%)</option>
+                <option value="gpu.temp">GPU Temp (°C)</option>
+                <option value="gpu.mem.used">GPU VRAM (bytes)</option>
+                <option value="cpu.util">CPU Util (%)</option>
+                <option value="mem.used">RAM Used (bytes)</option>
+                <option value="mem.commit.used">Win Commit Used</option>
+                <option value="system.temp">System Temp (°C)</option>
+              </select>
+              <select
+                class="bg-background rounded border px-2 py-1"
+                bind:value={historyHours}
+                onchange={() => void loadLongTermData()}
+              >
+                <option value={1}>1h (raw)</option>
+                <option value={6}>6h (1m)</option>
+                <option value={24}>24h (1m)</option>
+                <option value={168}>7d (1h)</option>
+              </select>
+              <select
+                class="bg-background rounded border px-2 py-1"
+                bind:value={historyOS}
+                onchange={() => void loadLongTermData()}
+              >
+                <option value="">All OS</option>
+                <option value="windows">Windows</option>
+                <option value="linux">Linux</option>
+                <option value="darwin">macOS</option>
+              </select>
+            </div>
+          </div>
+
+          {#if historyParsed.series.length === 0}
+            <p class="text-muted-foreground text-xs">
+              No persisted samples in this window yet (samples are written every 15s when enabled).
+            </p>
+          {:else}
+            <div class="flex flex-wrap items-center gap-3 text-xs">
+              {#each historyParsed.series as item (item.os)}
+                <span class="legend">
+                  <i style:background={item.color}></i>{item.os}
+                </span>
+              {/each}
+              <span class="text-muted-foreground ml-auto tabular-nums">
+                max {historyMetric.includes(".used") ? formatBytes(historyParsed.yMax) : historyParsed.yMax.toFixed(0)}
+              </span>
+            </div>
+            <TimeChart
+              series={historyParsed.series.map((s) => s.chartSeries)}
+              from={historyParsed.from}
+              to={historyParsed.to}
+              yMax={historyParsed.yMax}
+              height={72}
+              maxGap={historyHours > 48 ? 7200_000 : historyHours > 2 ? 180_000 : 60_000}
+              label="Cross-OS persisted metric series"
+            />
+          {/if}
+        </Card.Root>
+
+        <Card.Root class="gap-3 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-medium">Alerts &amp; Operational Events</span>
+            {#if alertsInfo}
+              <span class="text-xs text-muted-foreground tabular-nums">
+                5m Err Rate: <span class={alertsInfo.err_rate_5m > 0 ? "font-semibold text-amber-500" : ""}>{alertsInfo.err_rate_5m.toFixed(1)}%</span>
+                · {alertsInfo.active_count} active / {alertsInfo.rules.length} rules
+              </span>
+            {/if}
+          </div>
+
+          {#if alertsInfo && alertsInfo.rules.length > 0}
+            <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {#each alertsInfo.rules as rule (rule.name)}
+                <div class={`rounded-md border p-2 text-xs ${rule.active ? "border-destructive/60 bg-destructive/10" : "bg-muted/15"}`}>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium">{rule.name}</span>
+                    <span class={`rounded px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase ${rule.active ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}>
+                      {rule.active ? "firing" : "ok"}
+                    </span>
+                  </div>
+                  <div class="text-muted-foreground mt-1 tabular-nums">
+                    {rule.metric} {rule.op} {rule.threshold} ({rule.for_seconds}s)
+                    {#if rule.value !== undefined} · cur {rule.value.toFixed(1)}{/if}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+
+          {#if opsEvents.length === 0}
+            <p class="text-muted-foreground text-xs">No operational events recorded yet.</p>
+          {:else}
+            <div class="max-h-56 divide-y overflow-y-auto rounded-md border text-xs">
+              {#each opsEvents as ev (ev.id || `${ev.timestamp}-${ev.event_type}-${ev.model}`)}
+                <div class="flex flex-wrap items-baseline gap-2 px-2.5 py-1.5">
+                  <span class="text-muted-foreground font-mono tabular-nums">{new Date(ev.timestamp).toLocaleTimeString()}</span>
+                  <span class="rounded bg-muted px-1 py-0.5 text-[0.65rem] font-semibold uppercase">{ev.event_type}</span>
+                  {#if ev.model}
+                    <span class="font-medium">{ev.model}</span>
+                  {/if}
+                  <span class={`min-w-0 flex-1 truncate ${ev.severity === "error" ? "text-destructive" : ev.severity === "warn" ? "text-amber-500" : "text-muted-foreground"}`}>
+                    {ev.detail}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          {/if}
         </Card.Root>
       </div>
     </section>

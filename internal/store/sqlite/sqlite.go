@@ -35,6 +35,8 @@ type Store struct {
 	activity   *activityRepository
 	cache      *cacheRepository
 	captures   *captureRepository
+	perf       *perfHistoryRepository
+	opsEvents  *opsEventRepository
 }
 
 var _ store.Store = (*Store)(nil)
@@ -75,6 +77,8 @@ func New(path, capturesPath string) (*Store, error) {
 		activity:   &activityRepository{db: db},
 		cache:      &cacheRepository{db: db},
 		captures:   captures,
+		perf:       &perfHistoryRepository{db: db},
+		opsEvents:  &opsEventRepository{db: db},
 	}
 	// Drop cache rows that expired while the process was not running, so a
 	// long-lived database does not accumulate them.
@@ -153,6 +157,16 @@ func (s *Store) Cache() store.CacheRepository {
 // Captures implements store.Store.
 func (s *Store) Captures() store.CaptureRepository {
 	return s.captures
+}
+
+// PerfHistory implements store.Store.
+func (s *Store) PerfHistory() store.PerfHistoryRepository {
+	return s.perf
+}
+
+// OpsEvents implements store.Store.
+func (s *Store) OpsEvents() store.OpsEventRepository {
+	return s.opsEvents
 }
 
 // IsInMemory implements store.Store.

@@ -129,6 +129,8 @@
       { id: "drafted", label: "Drafted", defaultVisible: false },
       { id: "prompt_speed", label: "Prefill", defaultVisible: true },
       { id: "gen_speed", label: "Decode", defaultVisible: true },
+      { id: "ttft", label: "TTFT", defaultVisible: true },
+      { id: "queue", label: "Queue", defaultVisible: true },
       { id: "duration", label: "Duration", defaultVisible: true },
       { id: "capture", label: "Capture", defaultVisible: true },
       { id: "meta", label: "Meta", defaultVisible: false }
@@ -477,6 +479,22 @@
         accessorFn: (row) => row.tokens.tokens_per_second,
         header: "Decode",
         cell: ({ row }) => formatSpeed(row.original.tokens.tokens_per_second),
+      },
+      {
+        id: "ttft",
+        accessorFn: (row) => row.ttft_ms ?? -1,
+        header: () => renderComponent(HeaderLabel, { label: "TTFT", tooltip: "Time to first token" }),
+        cell: ({ row }) => (row.original.ttft_ms && row.original.ttft_ms > 0 ? formatDuration(row.original.ttft_ms) : "-"),
+      },
+      {
+        id: "queue",
+        accessorFn: (row) => row.queue_ms ?? 0,
+        header: () => renderComponent(HeaderLabel, { label: "Queue", tooltip: "Queue & swap wait time (❄ = cold model load)" }),
+        cell: ({ row }) => {
+          const ms = row.original.queue_ms ?? 0;
+          const base = ms > 0 ? formatDuration(ms) : "-";
+          return row.original.cold_load ? `❄ ${base}` : base;
+        },
       },
       {
         id: "duration",

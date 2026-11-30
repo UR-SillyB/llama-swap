@@ -13,6 +13,9 @@ const ProcessLoadingEventID = 0x0A
 const InferencePausedEventID = 0x0B
 const UpstreamDetectedEventID = 0x0C
 const PeerCatalogChangedEventID = 0x0D
+const ProcessCrashEventID = 0x0E
+const ModelGovernanceChangedEventID = 0x0F
+const OpsEventNoticeID = 0x10
 
 // ProcessStateChangeEvent is emitted whenever a process transitions between
 // lifecycle states. States are carried as strings so this package stays a leaf
@@ -127,4 +130,43 @@ type PeerCatalogChangedEvent struct {
 
 func (e PeerCatalogChangedEvent) Type() uint32 {
 	return PeerCatalogChangedEventID
+}
+
+// ProcessCrashEvent is emitted when an upstream process exits unexpectedly or
+// fails to start, optionally opening a circuit breaker.
+type ProcessCrashEvent struct {
+	ProcessName   string
+	Detail        string
+	CrashCount10m int
+	BreakerOpen   bool
+	BreakerUntil  time.Time
+}
+
+func (e ProcessCrashEvent) Type() uint32 {
+	return ProcessCrashEventID
+}
+
+// ModelGovernanceChangedEvent is emitted when pinning or breaker reset updates
+// a model's runtime governance state.
+type ModelGovernanceChangedEvent struct {
+	ModelID string
+}
+
+func (e ModelGovernanceChangedEvent) Type() uint32 {
+	return ModelGovernanceChangedEventID
+}
+
+// OpsEventNotice broadcasts newly recorded operational events for live SSE streams.
+type OpsEventNotice struct {
+	ID        int       `json:"id"`
+	Timestamp time.Time `json:"timestamp"`
+	OS        string    `json:"os"`
+	EventType string    `json:"event_type"`
+	Model     string    `json:"model,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+	Severity  string    `json:"severity"`
+}
+
+func (e OpsEventNotice) Type() uint32 {
+	return OpsEventNoticeID
 }

@@ -42,7 +42,12 @@ type Server struct {
 	metrics  *metricsMonitor
 	store    store.Store
 	build    BuildInfo
-	hardware *hw.HardwareSnapshot
+
+	hwMu          sync.RWMutex
+	hardware      *hw.HardwareSnapshot
+	benchMu       sync.Mutex
+	benchRunning  bool
+	lastBenchmark *hw.MachineBenchmark
 
 	// reference is llama-swap's own embedded documentation, served to the
 	// Playground's agentic chat and to external MCP clients through /api/mcp.
@@ -85,7 +90,15 @@ type Server struct {
 	shutdownCtx    context.Context
 	shutdownFn     context.CancelFunc
 	shuttingDown   atomic.Bool
+	draining       atomic.Bool
+	startedAt      time.Time
+	lifecycleMu    sync.RWMutex
+	lifecycle      LifecycleHooks
 	tailcatAddress atomic.Pointer[string]
+
+	alertEngine *AlertEngine
+	opsCancel   context.CancelFunc
+	bgWG        sync.WaitGroup
 }
 
 func (s *Server) SetTailcatAddress(address string) {
@@ -311,12 +324,15 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 		peer:          peer,
 		shutdownCtx:   shutdownCtx,
 		shutdownFn:    shutdownFn,
+		startedAt:     time.Now(),
 	}
 	// a nil *perf.Controller must stay a nil interface
 	if perfCtl != nil {
 		s.perf = perfCtl
 	}
 	s.capcompat = capcompat.New(st.Cache(), logs.ProxyLogs)
+	s.alertEngine = newAlertEngine(cfg.Alerts)
+	s.opsCancel = s.startOpsEventRecorder()
 	peer.StartCatalog(st.Cache(), func(peerID string) {
 		event.Emit(swaputil.PeerCatalogChangedEvent{PeerID: peerID})
 	})
@@ -340,6 +356,9 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 
 	s.routes()
 	s.startPreload()
+	s.startPerfPersistence()
+	s.startGPUYieldWatcher()
+	s.startAlertEngine()
 	return s, nil
 }
 
@@ -460,8 +479,9 @@ func (s *Server) routes() {
 	mux.Handle("GET /logs/stream", apiChain.ThenFunc(s.handleLogStream))
 	mux.Handle("GET /logs/stream/{logMonitorID...}", apiChain.ThenFunc(s.handleLogStream))
 
-	mux.HandleFunc("GET /health", handleHealth)
-	mux.HandleFunc("GET /wol-health", handleHealth)
+	mux.HandleFunc("GET /health", s.handleHealthProbe)
+	mux.HandleFunc("GET /ready", s.handleReadyProbe)
+	mux.HandleFunc("GET /wol-health", s.handleHealthProbe)
 	mux.HandleFunc("GET /{$}", handleRootRedirect)
 
 	// Embedded UI. ServeMux's built-in /ui -> /ui/ redirect uses an absolute
@@ -517,22 +537,39 @@ func (s *Server) routes() {
 	// API group (API-key protected) consumed by the UI.
 	mux.Handle("POST /api/models/unload", apiChain.ThenFunc(s.handleAPIUnloadAll))
 	mux.Handle("POST /api/models/unload/{model...}", apiChain.ThenFunc(s.handleAPIUnloadModel))
+	mux.Handle("POST /api/models/pin/{model...}", apiChain.ThenFunc(s.handleAPIPinModel))
+	mux.Handle("POST /api/models/reset/{model...}", apiChain.ThenFunc(s.handleAPIResetModel))
 	mux.Handle("POST /api/models/pause", apiChain.ThenFunc(s.handleAPIPause))
 	mux.Handle("POST /api/models/resume", apiChain.ThenFunc(s.handleAPIResume))
 	mux.Handle("GET /api/profiles", apiChain.ThenFunc(s.handleAPIProfiles))
 	mux.Handle("PUT /api/profiles/active", apiChain.ThenFunc(s.handleAPIActiveProfile))
 	mux.Handle("POST /api/inflight/{id}/cancel", apiChain.ThenFunc(s.handleAPICancelInflight))
 	mux.Handle("GET /api/events", apiChain.ThenFunc(s.handleAPIEvents))
+	mux.Handle("GET /api/events/history", apiChain.ThenFunc(s.handleAPIEventsHistory))
 	mux.Handle("GET /api/events/logs", apiChain.ThenFunc(s.handleAPILogEvents))
 	mux.Handle("GET /api/metrics/activity", apiChain.ThenFunc(s.handleAPIActivity))
+	mux.Handle("DELETE /api/metrics/activity", apiChain.ThenFunc(s.handleAPIActivityDelete))
+	mux.Handle("GET /api/metrics/activity/export", apiChain.ThenFunc(s.handleAPIActivityExport))
 	mux.Handle("GET /api/metrics/stats", apiChain.ThenFunc(s.handleAPIActivityStats))
+	mux.Handle("GET /api/metrics/inspect", apiChain.ThenFunc(s.handleAPIActivityInspect))
 	mux.Handle("GET /api/performance", apiChain.ThenFunc(s.handleAPIPerformance))
+	mux.Handle("GET /api/performance/snapshot", apiChain.ThenFunc(s.handleAPIPerformanceSnapshot))
+	mux.Handle("GET /api/performance/series", apiChain.ThenFunc(s.handleAPIPerformanceSeries))
+	mux.Handle("GET /api/alerts", apiChain.ThenFunc(s.handleAPIAlerts))
+	mux.Handle("GET /api/environment", apiChain.ThenFunc(s.handleAPIEnvironment))
 	mux.Handle("GET /api/version", apiChain.ThenFunc(s.handleAPIVersion))
 	mux.Handle("GET /api/hardware", apiChain.ThenFunc(s.handleAPIHardware))
+	mux.Handle("POST /api/hardware/refresh", apiChain.ThenFunc(s.handleAPIHardwareRefresh))
+	mux.Handle("GET /api/benchmark", apiChain.ThenFunc(s.handleAPIBenchmarkGet))
+	mux.Handle("POST /api/benchmark", apiChain.ThenFunc(s.handleAPIBenchmarkRun))
+	mux.Handle("GET /api/doctor", apiChain.ThenFunc(s.handleAPIDoctor))
 	mux.Handle("GET /api/tailcat", apiChain.ThenFunc(s.handleAPITailcat))
 	mux.Handle("GET /api/peers", apiChain.ThenFunc(s.handleAPIPeers))
 	mux.Handle("POST /api/peers/{peer}/refresh", apiChain.ThenFunc(s.handleAPIRefreshPeer))
 	mux.Handle("GET /api/captures/{id}", apiChain.ThenFunc(s.handleAPICapture))
+	mux.Handle("GET /api/server/status", apiChain.ThenFunc(s.handleAPIServerStatus))
+	mux.Handle("POST /api/server/reload", apiChain.ThenFunc(s.handleAPIServerReload))
+	mux.Handle("POST /api/server/shutdown", apiChain.ThenFunc(s.handleAPIServerShutdown))
 
 	// Stateless MCP server exposing llama-swap's own documentation as tools,
 	// consumed by the Playground's agentic chat and by any external MCP client.
@@ -691,6 +728,10 @@ func (s *Server) Shutdown(timeout time.Duration) error {
 	if s.capcompatCancel != nil {
 		s.capcompatCancel()
 	}
+	if s.opsCancel != nil {
+		s.opsCancel()
+	}
+	s.bgWG.Wait()
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex

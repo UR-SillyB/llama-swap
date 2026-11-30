@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -82,6 +83,11 @@ func detectPlatform(ctx context.Context, snapshot *HardwareSnapshot) ([]detected
 }
 
 func detectEnvironment(ctx context.Context, _ *host.InfoStat) ExecutionEnvironment {
+	if os.Getenv("CONTAINER_SANDBOX_MOUNT_POINT") != "" ||
+		strings.EqualFold(os.Getenv("USERNAME"), "ContainerAdministrator") ||
+		strings.EqualFold(os.Getenv("USERNAME"), "ContainerUser") {
+		return ExecutionEnvironment{Kind: "container", Name: stringPtr("Windows Container")}
+	}
 	var systems []win32ComputerSystem
 	if err := queryWMI(ctx, "SELECT Manufacturer, Model FROM Win32_ComputerSystem", &systems); err != nil || len(systems) == 0 {
 		return ExecutionEnvironment{Kind: "unknown"}
@@ -89,14 +95,21 @@ func detectEnvironment(ctx context.Context, _ *host.InfoStat) ExecutionEnvironme
 	combined := strings.ToLower(systems[0].Manufacturer + " " + systems[0].Model)
 	for needle, name := range map[string]string{
 		"virtual machine": "Hyper-V",
+		"hyper-v":         "Hyper-V",
 		"vmware":          "VMware",
 		"virtualbox":      "VirtualBox",
 		"kvm":             "KVM",
 		"qemu":            "QEMU",
+		"bochs":           "QEMU",
+		"xen":             "Xen",
+		"parallels":       "Parallels",
 	} {
 		if strings.Contains(combined, needle) {
 			return ExecutionEnvironment{Kind: "virtual_machine", Name: stringPtr(name)}
 		}
+	}
+	if strings.TrimSpace(systems[0].Manufacturer) != "" || strings.TrimSpace(systems[0].Model) != "" {
+		return ExecutionEnvironment{Kind: "native"}
 	}
 	return ExecutionEnvironment{Kind: "unknown"}
 }

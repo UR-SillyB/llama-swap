@@ -35,6 +35,28 @@ type Status struct {
 	// or hint.Unknown before detection finishes or when it failed. Only set
 	// while State is StateReady.
 	Upstream hint.Upstream
+	// PID is the OS process ID of the running upstream process, or 0 when
+	// stopped.
+	PID int
+	// Inflight is the number of active requests currently being proxied to
+	// this process.
+	Inflight int64
+	// Port is the local TCP port parsed from the model's proxy URL, or 0.
+	Port int
+	// Pinned prevents idle TTL and gpu_yield auto-unloading.
+	Pinned bool
+	// LastUsedAt is when the process was last ready or finished a request.
+	LastUsedAt time.Time
+	// ColdLoads counts how many times this process successfully reached StateReady.
+	ColdLoads int
+	// LastLoadDurationMs records the latest cold-load startup time in milliseconds.
+	LastLoadDurationMs int64
+	// CrashCount10m counts unexpected exits / failed starts within the last 10m.
+	CrashCount10m int
+	// BreakerUntil is non-zero while the crash circuit breaker blocks restarts.
+	BreakerUntil time.Time
+	// LastStartError holds the most recent startup/exit failure reason.
+	LastStartError string
 }
 
 type Process interface {

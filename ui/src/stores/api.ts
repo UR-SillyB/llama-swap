@@ -16,6 +16,13 @@ import type {
   HardwareSnapshot,
   TailcatStatus,
   PeerStatus,
+  ActivityInspectReport,
+  BenchmarkState,
+  EnvironmentResponse,
+  AlertsResponse,
+  OpsEvent,
+  PerfSeriesResponse,
+  DoctorReport,
 } from "../lib/types";
 import { appendActivityFilters, type ActivityFilters } from "../lib/activityFilters";
 import { apiUrl } from "../lib/apiPath";
@@ -34,6 +41,7 @@ export const activeProfile = writable<string | null>(null);
 export const pendingProfileSwitch = writable<string | null | undefined>(undefined);
 /** True while inference is paused: the server rejects requests for local models. */
 export const inferencePaused = writable<boolean>(false);
+export const opsEventRevision = writable<number>(0);
 
 // Model records used by Playground come from the OpenAI-compatible listing.
 export const profileModels = derived(
@@ -214,6 +222,11 @@ export function handleAPIEventMessage(data: string): void {
       const state = JSON.parse(message.data) as { paused: boolean };
       pauseRevision++;
       inferencePaused.set(state.paused);
+      break;
+    }
+
+    case "opsEvent": {
+      opsEventRevision.update((n) => n + 1);
       break;
     }
   }
@@ -587,4 +600,121 @@ export async function getHardware(): Promise<HardwareSnapshot> {
     throw new Error(`Failed to fetch hardware: ${response.status}`);
   }
   return await response.json() as HardwareSnapshot;
+}
+
+export async function refreshHardware(): Promise<HardwareSnapshot> {
+  const response = await fetch(apiUrl("/api/hardware/refresh"), { method: "POST" });
+  if (!response.ok) {
+    throw new Error(`Failed to refresh hardware: ${response.status}`);
+  }
+  return await response.json() as HardwareSnapshot;
+}
+
+export async function getBenchmark(): Promise<BenchmarkState> {
+  const response = await fetch(apiUrl("/api/benchmark"));
+  if (!response.ok) {
+    throw new Error(`Failed to fetch benchmark: ${response.status}`);
+  }
+  return await response.json() as BenchmarkState;
+}
+
+export async function runBenchmark(): Promise<BenchmarkState> {
+  const response = await fetch(apiUrl("/api/benchmark"), { method: "POST" });
+  if (!response.ok) {
+    throw new Error(`Failed to run benchmark: ${response.status}`);
+  }
+  return await response.json() as BenchmarkState;
+}
+
+export async function fetchEnvironment(): Promise<EnvironmentResponse | null> {
+  try {
+    const response = await fetch(apiUrl("/api/environment"));
+    if (!response.ok) return null;
+    return await response.json() as EnvironmentResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function getActivityInspect(filters?: ActivityFilters): Promise<ActivityInspectReport> {
+  const query = new URLSearchParams();
+  if (filters) appendActivityFilters(query, filters);
+  const url = query.size > 0 ? `/api/metrics/inspect?${query}` : "/api/metrics/inspect";
+  const response = await fetch(apiUrl(url));
+  if (!response.ok) {
+    throw new Error(`Failed to inspect activity: ${response.status}`);
+  }
+  return await response.json() as ActivityInspectReport;
+}
+
+export function activityExportUrl(format: "csv" | "json", filters?: ActivityFilters): string {
+  const query = new URLSearchParams();
+  query.set("format", format);
+  if (filters) appendActivityFilters(query, filters);
+  return apiUrl(`/api/metrics/activity/export?${query}`);
+}
+
+export async function pinModel(model: string, pinned?: boolean): Promise<{ model: string; pinned: boolean }> {
+  const response = await fetch(apiUrl(`/api/models/pin/${encodeURIComponent(model)}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(pinned === undefined ? {} : { pinned }),
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to toggle model pin: ${response.status}`);
+  }
+  return await response.json();
+}
+
+export async function resetModelBreaker(model: string): Promise<void> {
+  const response = await fetch(apiUrl(`/api/models/reset/${encodeURIComponent(model)}`), {
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw new Error(`Failed to reset model breaker: ${response.status}`);
+  }
+}
+
+export async function getPerfSeries(params: {
+  metric: string;
+  hours?: number;
+  os?: string;
+  device?: string;
+}): Promise<PerfSeriesResponse> {
+  const query = new URLSearchParams({ metric: params.metric });
+  if (params.hours) query.set("hours", String(params.hours));
+  if (params.os) query.set("os", params.os);
+  if (params.device) query.set("device", params.device);
+  const response = await fetch(apiUrl(`/api/performance/series?${query}`));
+  if (!response.ok) {
+    throw new Error(`Failed to fetch performance series: ${response.status}`);
+  }
+  return await response.json() as PerfSeriesResponse;
+}
+
+export async function getAlerts(): Promise<AlertsResponse> {
+  const response = await fetch(apiUrl("/api/alerts"));
+  if (!response.ok) {
+    throw new Error(`Failed to fetch alerts: ${response.status}`);
+  }
+  return await response.json() as AlertsResponse;
+}
+
+export async function getOpsEventsHistory(limit = 50, type = ""): Promise<OpsEvent[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (type) query.set("type", type);
+  const response = await fetch(apiUrl(`/api/events/history?${query}`));
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ops events: ${response.status}`);
+  }
+  const body = await response.json() as { events?: OpsEvent[] };
+  return body.events ?? [];
+}
+
+export async function getDoctor(): Promise<DoctorReport> {
+  const response = await fetch(apiUrl("/api/doctor"));
+  if (!response.ok) {
+    throw new Error(`Failed to run doctor: ${response.status}`);
+  }
+  return await response.json() as DoctorReport;
 }

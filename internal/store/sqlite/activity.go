@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -37,6 +38,8 @@ var activitySortColumns = map[string]string{
 	"drafted":           "draft_tokens",
 	"prompt_speed":      "prompt_per_second",
 	"gen_speed":         "tokens_per_second",
+	"ttft":              "ttft_ms",
+	"queue":             "queue_ms",
 	"duration":          "duration_ms",
 }
 
@@ -49,13 +52,18 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		return store.ActivityLogEntry{}, err
 	}
 
+	coldInt := 0
+	if entry.ColdLoad {
+		coldInt = 1
+	}
+
 	res, err := r.db.ExecContext(ctx, `
 		INSERT INTO activity (
 			ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
-			prompt_per_second, tokens_per_second, duration_ms, error_msg, metadata_json,
-			task, route, peer_id, reasoning_tokens, capture_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load,
+			error_msg, metadata_json, task, route, peer_id, reasoning_tokens, capture_id
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entry.Timestamp.Unix(),
 		entry.Src,
 		entry.Model,
@@ -70,6 +78,9 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		entry.Tokens.PromptPerSecond,
 		entry.Tokens.TokensPerSecond,
 		entry.DurationMs,
+		entry.TtftMs,
+		entry.QueueMs,
+		coldInt,
 		entry.ErrorMsg,
 		metadataJSON,
 		entry.Task,
@@ -103,7 +114,7 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 		SELECT
 			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
-			prompt_per_second, tokens_per_second, duration_ms, error_msg, metadata_json,
+			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
 			task, route, peer_id, reasoning_tokens, capture_id
 		FROM activity`+where+activityOrderBy(query)+`
 		LIMIT ? OFFSET ?`,
@@ -136,54 +147,87 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 }
 
 func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStatsQuery) (store.ActivityStats, error) {
-	filter := store.ActivityFilter{}
+	filter := store.ActivityFilter{
+		Start: query.Start,
+		End:   query.End,
+	}
 	if model := strings.TrimSpace(query.Model); model != "" {
 		filter.Models = []string{model}
 	}
 	where, args := activityWhere(filter)
+	totalExpr := `COALESCE(MAX(id), 0)`
+	if !query.Start.IsZero() || !query.End.IsZero() {
+		totalExpr = `COUNT(*)`
+	}
 	row := r.db.QueryRowContext(ctx, `
 		SELECT
-			COALESCE(MAX(id), 0),
+			`+totalExpr+`,
+			COALESCE(SUM(CASE WHEN error_msg = '' AND (resp_status_code = 0 OR resp_status_code < 400) THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN error_msg != '' OR resp_status_code >= 400 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(input_tokens), 0),
 			COALESCE(SUM(output_tokens), 0),
-			COALESCE(SUM(CASE WHEN cache_tokens > 0 THEN cache_tokens ELSE 0 END), 0)
+			COALESCE(SUM(CASE WHEN cache_tokens > 0 THEN cache_tokens ELSE 0 END), 0),
+			COALESCE(AVG(CASE WHEN duration_ms > 0 THEN duration_ms END), 0)
 		FROM activity`+where, args...)
 
 	var stats store.ActivityStats
-	if err := row.Scan(&stats.TotalRequests, &stats.TotalInputTokens, &stats.TotalOutputTokens, &stats.TotalCacheTokens); err != nil {
+	if err := row.Scan(
+		&stats.TotalRequests,
+		&stats.SuccessRequests,
+		&stats.ErrorRequests,
+		&stats.TotalInputTokens,
+		&stats.TotalOutputTokens,
+		&stats.TotalCacheTokens,
+		&stats.AvgDurationMs,
+	); err != nil {
 		return store.ActivityStats{}, fmt.Errorf("activity stats: %w", err)
 	}
 
-	promptValues, genValues, err := r.speedValues(ctx, where, args)
+	promptValues, genValues, ttftValues, err := r.speedValues(ctx, where, args)
 	if err != nil {
 		return store.ActivityStats{}, err
 	}
+	stats.AvgPromptPerSecond = meanFloat64(promptValues)
+	stats.AvgTokensPerSecond = meanFloat64(genValues)
+	stats.AvgTtftMs = meanFloat64(ttftValues)
 	stats.PromptHistogram = store.NewHistogram(promptValues)
 	stats.GenerationHistogram = store.NewHistogram(genValues)
+	stats.TtftHistogram = store.NewHistogram(ttftValues)
 	return stats, nil
 }
 
-// speedValues reads both histogram source columns in a single scan. Zero
-// values mean the speed was not reported and are excluded per column. No
-// ORDER BY: store.NewHistogram sorts the values itself.
-func (r *activityRepository) speedValues(ctx context.Context, where string, args []any) (prompt, gen []float64, err error) {
+func meanFloat64(vals []float64) float64 {
+	if len(vals) == 0 {
+		return 0
+	}
+	var sum float64
+	for _, v := range vals {
+		sum += v
+	}
+	return sum / float64(len(vals))
+}
+
+// speedValues reads speed and TTFT histogram source columns in a single scan.
+// Non-positive values mean the metric was not reported and are excluded per column.
+func (r *activityRepository) speedValues(ctx context.Context, where string, args []any) (prompt, gen, ttft []float64, err error) {
 	filter := where
 	if filter == "" {
-		filter = ` WHERE prompt_per_second > 0 OR tokens_per_second > 0`
+		filter = ` WHERE prompt_per_second > 0 OR tokens_per_second > 0 OR ttft_ms > 0`
 	} else {
-		filter += ` AND (prompt_per_second > 0 OR tokens_per_second > 0)`
+		filter += ` AND (prompt_per_second > 0 OR tokens_per_second > 0 OR ttft_ms > 0)`
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT prompt_per_second, tokens_per_second FROM activity`+filter, args...)
+		`SELECT prompt_per_second, tokens_per_second, ttft_ms FROM activity`+filter, args...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("activity histogram: %w", err)
+		return nil, nil, nil, fmt.Errorf("activity histogram: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var promptValue, genValue float64
-		if err := rows.Scan(&promptValue, &genValue); err != nil {
-			return nil, nil, fmt.Errorf("activity histogram row: %w", err)
+		var ttftValue int
+		if err := rows.Scan(&promptValue, &genValue, &ttftValue); err != nil {
+			return nil, nil, nil, fmt.Errorf("activity histogram row: %w", err)
 		}
 		if promptValue > 0 {
 			prompt = append(prompt, promptValue)
@@ -191,8 +235,11 @@ func (r *activityRepository) speedValues(ctx context.Context, where string, args
 		if genValue > 0 {
 			gen = append(gen, genValue)
 		}
+		if ttftValue > 0 {
+			ttft = append(ttft, float64(ttftValue))
+		}
 	}
-	return prompt, gen, rows.Err()
+	return prompt, gen, ttft, rows.Err()
 }
 
 func (r *activityRepository) Prune(ctx context.Context, maxRows int) error {
@@ -273,11 +320,60 @@ func activityWhere(filter store.ActivityFilter) (string, []any) {
 		conditions = append(conditions, "src >= ? AND src < ?")
 		args = append(args, filter.SrcPrefix, filter.SrcPrefix+"\U0010FFFF")
 	}
+	if filter.StatusCode > 0 {
+		conditions = append(conditions, "resp_status_code = ?")
+		args = append(args, filter.StatusCode)
+	} else if filter.StatusGroup != "" {
+		switch strings.ToLower(strings.TrimSpace(filter.StatusGroup)) {
+		case "error":
+			conditions = append(conditions, "(resp_status_code >= 400 OR error_msg != '')")
+		case "2xx":
+			conditions = append(conditions, "(resp_status_code >= 200 AND resp_status_code < 300 AND error_msg = '')")
+		case "4xx":
+			conditions = append(conditions, "(resp_status_code >= 400 AND resp_status_code < 500)")
+		case "5xx":
+			conditions = append(conditions, "resp_status_code >= 500")
+		}
+	}
+	if task := strings.TrimSpace(filter.Task); task != "" {
+		conditions = append(conditions, "task = ?")
+		args = append(args, task)
+	}
+	if route := strings.TrimSpace(filter.Route); route != "" {
+		conditions = append(conditions, "route = ?")
+		args = append(args, route)
+	}
+	if q := strings.TrimSpace(filter.Search); q != "" {
+		escaped := escapeLike(strings.ToLower(q))
+		pattern := "%" + escaped + "%"
+		conditions = append(conditions, "(LOWER(model_id) LIKE ? ESCAPE '\\' OR LOWER(src) LIKE ? ESCAPE '\\' OR LOWER(req_path) LIKE ? ESCAPE '\\' OR LOWER(error_msg) LIKE ? ESCAPE '\\')")
+		args = append(args, pattern, pattern, pattern, pattern)
+	}
+	if filter.MinDurationMs > 0 {
+		conditions = append(conditions, "duration_ms >= ?")
+		args = append(args, filter.MinDurationMs)
+	}
+	if filter.MaxTokensPerSec > 0 {
+		conditions = append(conditions, "(tokens_per_second > 0 AND tokens_per_second <= ?)")
+		args = append(args, filter.MaxTokensPerSec)
+	}
+	if filter.HasCapture != nil {
+		if *filter.HasCapture {
+			conditions = append(conditions, "capture_id != ''")
+		} else {
+			conditions = append(conditions, "capture_id = ''")
+		}
+	}
 
 	if len(conditions) == 0 {
 		return "", nil
 	}
 	return " WHERE " + strings.Join(conditions, " AND "), args
+}
+
+func escapeLike(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return r.Replace(s)
 }
 
 func marshalMetadata(metadata map[string]string) (string, error) {
@@ -298,6 +394,7 @@ type activityScanner interface {
 func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 	var entry store.ActivityLogEntry
 	var ts int64
+	var coldInt int
 	var metadataJSON string
 	if err := scanner.Scan(
 		&entry.ID,
@@ -315,6 +412,9 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 		&entry.Tokens.PromptPerSecond,
 		&entry.Tokens.TokensPerSecond,
 		&entry.DurationMs,
+		&entry.TtftMs,
+		&entry.QueueMs,
+		&coldInt,
 		&entry.ErrorMsg,
 		&metadataJSON,
 		&entry.Task,
@@ -325,6 +425,7 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 	); err != nil {
 		return store.ActivityLogEntry{}, fmt.Errorf("scan activity: %w", err)
 	}
+	entry.ColdLoad = coldInt != 0
 	entry.Timestamp = time.Unix(ts, 0)
 	if metadataJSON != "" {
 		if err := json.Unmarshal([]byte(metadataJSON), &entry.Metadata); err != nil {
@@ -332,4 +433,222 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 		}
 	}
 	return entry, nil
+}
+
+func (r *activityRepository) Delete(ctx context.Context, filter store.ActivityFilter) (int64, error) {
+	where, args := activityWhere(filter)
+	res, err := r.db.ExecContext(ctx, `DELETE FROM activity`+where, args...)
+	if err != nil {
+		return 0, fmt.Errorf("delete activity: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete activity rows affected: %w", err)
+	}
+	return n, nil
+}
+
+func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityInspectQuery) (store.ActivityInspectReport, error) {
+	if query.SlowDurationMs <= 0 {
+		query.SlowDurationMs = 10_000
+	}
+	if query.SlowTPS <= 0 {
+		query.SlowTPS = 5.0
+	}
+	if query.SampleLimit <= 0 {
+		query.SampleLimit = 20
+	}
+
+	where, args := activityWhere(query.ActivityFilter)
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT
+			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
+			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
+			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
+			task, route, peer_id, reasoning_tokens, capture_id
+		FROM activity`+where+`
+		ORDER BY id DESC`, args...)
+	if err != nil {
+		return store.ActivityInspectReport{}, fmt.Errorf("inspect activity: %w", err)
+	}
+	defer rows.Close()
+
+	report := store.ActivityInspectReport{
+		AnalyzedAt:      time.Now().UTC(),
+		SlowDurationMs:  query.SlowDurationMs,
+		SlowTPS:         query.SlowTPS,
+		StatusBreakdown: []store.StatusCount{},
+		TopErrors:       []store.ErrorSummary{},
+		ModelSummaries:  []store.ModelActivitySummary{},
+		FailedSamples:   []store.ActivityLogEntry{},
+		SlowSamples:     []store.ActivityLogEntry{},
+	}
+
+	statusCounts := make(map[int]int)
+	type errKey struct{ msg, model string }
+	errMap := make(map[errKey]*store.ErrorSummary)
+
+	type modelAcc struct {
+		summary   store.ModelActivitySummary
+		durations []float64
+		ttfts     []float64
+		genSpeeds []float64
+		pSpeeds   []float64
+	}
+	modelsMap := make(map[string]*modelAcc)
+
+	for rows.Next() {
+		entry, err := scanActivity(rows)
+		if err != nil {
+			return store.ActivityInspectReport{}, err
+		}
+		report.TotalRequests++
+		isErr := entry.ErrorMsg != "" || entry.RespStatusCode >= 400
+		if isErr {
+			report.ErrorRequests++
+			if len(report.FailedSamples) < query.SampleLimit {
+				report.FailedSamples = append(report.FailedSamples, entry)
+			}
+			errText := strings.TrimSpace(entry.ErrorMsg)
+			if errText == "" {
+				errText = fmt.Sprintf("HTTP %d", entry.RespStatusCode)
+			}
+			k := errKey{msg: errText, model: entry.Model}
+			es := errMap[k]
+			if es == nil {
+				es = &store.ErrorSummary{ErrorMsg: errText, Model: entry.Model, LastSeen: entry.Timestamp}
+				errMap[k] = es
+			}
+			es.Count++
+			if entry.Timestamp.After(es.LastSeen) {
+				es.LastSeen = entry.Timestamp
+			}
+		} else {
+			report.SuccessRequests++
+		}
+
+		isSlow := entry.DurationMs >= query.SlowDurationMs ||
+			(entry.Tokens.TokensPerSecond > 0 && entry.Tokens.TokensPerSecond <= query.SlowTPS)
+		if isSlow {
+			report.SlowRequests++
+			if len(report.SlowSamples) < query.SampleLimit {
+				report.SlowSamples = append(report.SlowSamples, entry)
+			}
+		}
+
+		if entry.RespStatusCode > 0 {
+			statusCounts[entry.RespStatusCode]++
+		}
+
+		ma := modelsMap[entry.Model]
+		if ma == nil {
+			ma = &modelAcc{summary: store.ModelActivitySummary{Model: entry.Model}}
+			modelsMap[entry.Model] = ma
+		}
+		ma.summary.Requests++
+		if isErr {
+			ma.summary.ErrorCount++
+		} else {
+			ma.summary.SuccessCount++
+		}
+		if entry.Tokens.InputTokens > 0 {
+			ma.summary.TotalInputTokens += entry.Tokens.InputTokens
+		}
+		if entry.Tokens.OutputTokens > 0 {
+			ma.summary.TotalOutputTokens += entry.Tokens.OutputTokens
+		}
+		if entry.DurationMs > 0 {
+			ma.durations = append(ma.durations, float64(entry.DurationMs))
+		}
+		if entry.TtftMs > 0 {
+			ma.ttfts = append(ma.ttfts, float64(entry.TtftMs))
+		}
+		if entry.Tokens.TokensPerSecond > 0 {
+			ma.genSpeeds = append(ma.genSpeeds, entry.Tokens.TokensPerSecond)
+		}
+		if entry.Tokens.PromptPerSecond > 0 {
+			ma.pSpeeds = append(ma.pSpeeds, entry.Tokens.PromptPerSecond)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return store.ActivityInspectReport{}, fmt.Errorf("inspect activity rows: %w", err)
+	}
+
+	if report.TotalRequests > 0 {
+		report.ErrorRatePercent = float64(report.ErrorRequests) / float64(report.TotalRequests) * 100.0
+	}
+
+	for code, count := range statusCounts {
+		report.StatusBreakdown = append(report.StatusBreakdown, store.StatusCount{StatusCode: code, Count: count})
+	}
+	sortIntsAndStatus(report.StatusBreakdown)
+
+	for _, es := range errMap {
+		report.TopErrors = append(report.TopErrors, *es)
+	}
+	sortErrorSummaries(report.TopErrors)
+	if len(report.TopErrors) > query.SampleLimit {
+		report.TopErrors = report.TopErrors[:query.SampleLimit]
+	}
+
+	for _, ma := range modelsMap {
+		s := ma.summary
+		if s.Requests > 0 {
+			s.ErrorRatePercent = float64(s.ErrorCount) / float64(s.Requests) * 100.0
+		}
+		s.AvgDurationMs = meanFloat64(ma.durations)
+		s.P95DurationMs = percentileFloat64(ma.durations, 95)
+		s.AvgTtftMs = meanFloat64(ma.ttfts)
+		s.P95TtftMs = percentileFloat64(ma.ttfts, 95)
+		s.AvgTokensPerSecond = meanFloat64(ma.genSpeeds)
+		s.P50TokensPerSecond = percentileFloat64(ma.genSpeeds, 50)
+		s.AvgPromptPerSecond = meanFloat64(ma.pSpeeds)
+		report.ModelSummaries = append(report.ModelSummaries, s)
+	}
+	sortModelSummaries(report.ModelSummaries)
+
+	return report, nil
+}
+
+func sortIntsAndStatus(list []store.StatusCount) {
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].StatusCode < list[j].StatusCode
+	})
+}
+
+func sortErrorSummaries(list []store.ErrorSummary) {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Count != list[j].Count {
+			return list[i].Count > list[j].Count
+		}
+		return list[i].LastSeen.After(list[j].LastSeen)
+	})
+}
+
+func sortModelSummaries(list []store.ModelActivitySummary) {
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Requests != list[j].Requests {
+			return list[i].Requests > list[j].Requests
+		}
+		return list[i].Model < list[j].Model
+	})
+}
+
+func percentileFloat64(vals []float64, p float64) float64 {
+	if len(vals) == 0 {
+		return 0
+	}
+	sorted := append([]float64(nil), vals...)
+	sort.Float64s(sorted)
+	if len(sorted) == 1 {
+		return sorted[0]
+	}
+	rank := (p / 100.0) * float64(len(sorted)-1)
+	lo := int(rank)
+	hi := lo + 1
+	if hi >= len(sorted) {
+		return sorted[len(sorted)-1]
+	}
+	frac := rank - float64(lo)
+	return sorted[lo] + frac*(sorted[hi]-sorted[lo])
 }

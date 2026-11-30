@@ -15,6 +15,8 @@
     refreshPeer,
     setActiveProfile,
     pendingProfileSwitch,
+    pinModel,
+    resetModelBreaker,
   } from "../stores/api";
   import { loadingMessage, loadingPercent, statusDotColor } from "../stores/modelLoad";
   import {
@@ -34,11 +36,37 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
   import { Tabs, TabsList, TabsTrigger, TabsContent } from "$lib/components/ui/tabs/index.js";
-  import { PowerOff, Loader2, ExternalLink, Boxes, Pause, Play, ChevronDown, ChevronRight, SlidersHorizontal, RefreshCw } from "@lucide/svelte";
+  import { PowerOff, Loader2, ExternalLink, Boxes, Pause, Play, ChevronDown, ChevronRight, SlidersHorizontal, RefreshCw, Pin, PinOff, RotateCcw } from "@lucide/svelte";
   import { modelServerPath, groupModelsByPeer, peerLocalModelID } from "../lib/modelUtils";
 
   let unloadingAll = $state(false);
   let togglingPause = $state(false);
+  let pinningModel = $state<Record<string, boolean>>({});
+  let resettingModel = $state<Record<string, boolean>>({});
+
+  async function handleTogglePin(model: Model): Promise<void> {
+    pinningModel = { ...pinningModel, [model.id]: true };
+    try {
+      await pinModel(model.id, !model.pinned);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      const { [model.id]: _, ...rest } = pinningModel;
+      pinningModel = rest;
+    }
+  }
+
+  async function handleResetModel(model: Model): Promise<void> {
+    resettingModel = { ...resettingModel, [model.id]: true };
+    try {
+      await resetModelBreaker(model.id);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      const { [model.id]: _, ...rest } = resettingModel;
+      resettingModel = rest;
+    }
+  }
 
   // Catalog status per peer, from /api/peers. Only peers with model rules
   // have a catalog, and only those can be refreshed.
@@ -219,15 +247,32 @@
       use:link
       class="min-w-0 flex-1"
     >
-      <div class="truncate text-sm font-medium">{model.name || (indented ? peerLocalModelID(model) : model.id)}</div>
-      <div class="text-muted-foreground truncate text-xs">
+      <div class="flex items-center gap-1.5 truncate text-sm font-medium">
+        <span class="truncate">{model.name || (indented ? peerLocalModelID(model) : model.id)}</span>
+        {#if model.pinned}
+          <Tag class="bg-primary/15 text-primary px-1 text-[0.625rem] uppercase">pinned</Tag>
+        {/if}
+        {#if model.breaker_until}
+          <Tag class="bg-destructive/15 text-destructive px-1 text-[0.625rem] uppercase">breaker</Tag>
+        {/if}
+      </div>
+      <div class="text-muted-foreground truncate text-xs tabular-nums">
         {model.id}
         {#if model.aliases && model.aliases.length > 0}
           · {model.aliases.join(", ")}
         {/if}
+        {#if !model.peerID}
+          {#if model.port} · :{model.port}{/if}
+          {#if model.last_tps && model.last_tps > 0} · {model.last_tps.toFixed(1)} t/s{/if}
+          {#if model.cold_loads && model.cold_loads > 0} · {model.cold_loads} cold{model.last_load_ms ? ` (${(model.last_load_ms / 1000).toFixed(1)}s)` : ""}{/if}
+          {#if model.ttl && model.ttl > 0 && model.state === "ready" && model.idle_ms !== undefined} · idle {Math.floor(model.idle_ms / 1000)}/{model.ttl}s{/if}
+          {#if model.crashes_10m && model.crashes_10m > 0} · <span class="text-destructive">{model.crashes_10m} crash(10m)</span>{/if}
+        {/if}
       </div>
       {#if message}
         <div class="text-muted-foreground truncate text-xs italic" title={message}>{message}</div>
+      {:else if model.start_error}
+        <div class="text-destructive truncate text-xs" title={model.start_error}>{model.start_error}</div>
       {/if}
     </a>
     {#if $showCapabilityTags}
@@ -247,6 +292,34 @@
       <Tag class="px-1.5 text-[0.625rem] uppercase">unlisted</Tag>
     {/if}
     {#if !model.peerID}
+      <Button
+        variant="ghost"
+        size="icon"
+        class={`size-7 ${model.pinned ? "text-primary" : "text-muted-foreground"}`}
+        disabled={pinningModel[model.id]}
+        onclick={() => handleTogglePin(model)}
+        title={model.pinned ? "Unpin model (allow TTL / GPU yield auto-unload)" : "Pin model (protect from TTL & GPU yield auto-unload)"}
+        aria-label={model.pinned ? "Unpin model" : "Pin model"}
+      >
+        {#if model.pinned}
+          <Pin class="size-3.5" />
+        {:else}
+          <PinOff class="size-3.5" />
+        {/if}
+      </Button>
+      {#if (model.crashes_10m && model.crashes_10m > 0) || model.breaker_until}
+        <Button
+          variant="ghost"
+          size="icon"
+          class="text-destructive size-7"
+          disabled={resettingModel[model.id]}
+          onclick={() => handleResetModel(model)}
+          title="Reset crash counter and clear circuit breaker"
+          aria-label="Reset circuit breaker"
+        >
+          <RotateCcw class="size-3.5" />
+        </Button>
+      {/if}
       <a
         href={modelServerPath(model.id)}
         target="_blank"

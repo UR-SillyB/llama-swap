@@ -48,7 +48,20 @@ describe("appendActivityFilters", () => {
   });
 
   it("combines every filter dimension", () => {
-    expect(paramsFor(build({ minID: "2", maxID: "9" })).toString()).toBe("min_id=2&max_id=9");
+    expect(
+      paramsFor(
+        build({
+          minID: "2",
+          maxID: "9",
+          status: "error",
+          task: "chat",
+          search: "qwen",
+          minDurationMs: "5000",
+          maxTPS: "8.5",
+          hasCapture: "true",
+        })
+      ).toString()
+    ).toBe("min_id=2&max_id=9&status=error&task=chat&q=qwen&min_duration_ms=5000&max_tps=8.5&has_capture=true");
   });
 });
 

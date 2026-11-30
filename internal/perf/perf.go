@@ -91,6 +91,8 @@ const (
 	DeviceSystem DeviceKind = "system"
 	// DeviceCPU is one logical CPU core.
 	DeviceCPU DeviceKind = "cpu"
+	// DeviceDisk is one mounted storage volume/partition.
+	DeviceDisk DeviceKind = "disk"
 	// DeviceNet is one network interface.
 	DeviceNet DeviceKind = "net"
 	// DeviceGPU is one GPU.
@@ -124,6 +126,7 @@ const (
 	UnitBytes   Unit = "bytes"
 	UnitCelsius Unit = "celsius"
 	UnitWatts   Unit = "watts"
+	UnitMHz     Unit = "mhz"
 )
 
 // Metric names. System metrics use a DeviceSystem device unless noted.
@@ -134,14 +137,22 @@ const (
 	MetricMemFree  = "mem.free"  // bytes
 	// MetricMemAvailable is memory that can be given to programs without
 	// swapping: free memory plus cache the OS can reclaim.
-	MetricMemAvailable = "mem.available" // bytes
-	MetricSwapTotal    = "swap.total"
-	MetricSwapUsed     = "swap.used"
-	MetricLoad1        = "load.1m"
-	MetricLoad5        = "load.5m"
-	MetricLoad15       = "load.15m"
-	MetricNetRecv      = "net.recv" // bytes since boot, per DeviceNet
-	MetricNetSent      = "net.sent" // bytes since boot, per DeviceNet
+	MetricMemAvailable   = "mem.available"    // bytes
+	MetricMemCommitUsed  = "mem.commit.used"  // bytes (Windows CommitTotal)
+	MetricMemCommitLimit = "mem.commit.limit" // bytes (Windows CommitLimit)
+	MetricSwapTotal      = "swap.total"
+	MetricSwapUsed       = "swap.used"
+	MetricLoad1          = "load.1m"
+	MetricLoad5          = "load.5m"
+	MetricLoad15         = "load.15m"
+	MetricSystemTemp     = "system.temp" // celsius, host CPU/SoC thermal sensor
+	MetricNetRecv        = "net.recv"    // bytes since boot, per DeviceNet
+	MetricNetSent        = "net.sent"    // bytes since boot, per DeviceNet
+
+	MetricDiskTotal = "disk.total" // bytes, per DeviceDisk
+	MetricDiskUsed  = "disk.used"  // bytes, per DeviceDisk
+	MetricDiskFree  = "disk.free"  // bytes, per DeviceDisk
+	MetricDiskUtil  = "disk.util"  // percent, per DeviceDisk
 
 	MetricGPUUtil     = "gpu.util"      // percent
 	MetricGPUMemUsed  = "gpu.mem.used"  // bytes of dedicated VRAM, or unified memory used by the GPU
@@ -150,6 +161,9 @@ const (
 	MetricGPUMemTemp  = "gpu.mem.temp"  // celsius, VRAM
 	MetricGPUFan      = "gpu.fan"       // percent of max speed
 	MetricGPUPower    = "gpu.power"     // watts
+	MetricGPUClockSM  = "gpu.clock.sm"  // MHz
+	MetricGPUClockMem = "gpu.clock.mem" // MHz
+	MetricGPUThrottle = "gpu.throttle"  // 0 or 1 (throttling active)
 )
 
 // NewMetric returns a Metric. The Controller sets its source to the

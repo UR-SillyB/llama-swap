@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,18 @@ type apiModel struct {
 	// the UI's Model.modalities so the SSE feed and the OpenAI listing agree.
 	// Nil for peers and models without declared or discovered modalities.
 	Modalities *apiModalities `json:"modalities,omitempty"`
+	// Governance and live runtime telemetry
+	Port           int     `json:"port,omitempty"`
+	Pinned         bool    `json:"pinned,omitempty"`
+	UnloadAfter    int     `json:"ttl,omitempty"`
+	IdleMs         int64   `json:"idle_ms,omitempty"`
+	ColdLoads      int     `json:"cold_loads,omitempty"`
+	LastLoadMs     int64   `json:"last_load_ms,omitempty"`
+	Crashes10m     int     `json:"crashes_10m,omitempty"`
+	BreakerUntil   string  `json:"breaker_until,omitempty"`
+	LastStartError string  `json:"start_error,omitempty"`
+	LastTPS        float64 `json:"last_tps,omitempty"`
+	LastPromptTPS  float64 `json:"last_prompt_tps,omitempty"`
 }
 
 type apiModalities struct {
@@ -123,7 +136,12 @@ func (s *Server) handleAPIActiveProfile(w http.ResponseWriter, r *http.Request) 
 // modelStatus returns every configured model joined with its current process
 // state (defaulting to "stopped"), followed by peer models.
 func (s *Server) modelStatus() []apiModel {
-	running := s.local.RunningStatus()
+	var allStatus map[string]process.Status
+	if gov, ok := s.local.(router.ModelGovernanceRouter); ok {
+		allStatus = gov.AllStatus()
+	} else {
+		allStatus = s.local.RunningStatus()
+	}
 
 	ids := make([]string, 0, len(s.cfg.Models))
 	for id := range s.cfg.Models {
@@ -131,23 +149,37 @@ func (s *Server) modelStatus() []apiModel {
 	}
 	sort.Strings(ids)
 
+	now := time.Now()
 	models := make([]apiModel, 0, len(ids))
 	for _, id := range ids {
 		mc := s.cfg.Models[id]
 		state := "stopped"
 		var readySince string
 		var uptimeMs int64
+		var idleMs int64
 		var loading process.LoadingProgress
-		if st, ok := running[id]; ok {
+		st, hasSt := allStatus[id]
+		if hasSt {
 			state = string(st.State)
 			if st.State == process.StateReady && !st.ReadySince.IsZero() {
 				readySince = st.ReadySince.UTC().Format(time.RFC3339)
 				// At least 1 so omitempty keeps it for a model that just became ready.
-				uptimeMs = max(1, time.Since(st.ReadySince).Milliseconds())
+				uptimeMs = max(1, now.Sub(st.ReadySince).Milliseconds())
+				if st.Inflight == 0 && !st.LastUsedAt.IsZero() {
+					idleMs = max(1, now.Sub(st.LastUsedAt).Milliseconds())
+				}
 			}
 			if st.State == process.StateStarting && st.Loading != nil {
 				loading = *st.Loading
 			}
+		}
+		var breakerUntil string
+		if !st.BreakerUntil.IsZero() && now.Before(st.BreakerUntil) {
+			breakerUntil = st.BreakerUntil.UTC().Format(time.RFC3339)
+		}
+		var lastTPS, lastPromptTPS float64
+		if s.metrics != nil {
+			lastTPS, lastPromptTPS = s.metrics.ModelSpeed(id)
 		}
 		// Same resolution /v1/models uses, so the dashboard and the OpenAI
 		// listing never disagree about what a model can do. Bound by
@@ -179,6 +211,17 @@ func (s *Server) modelStatus() []apiModel {
 			UptimeMs:        uptimeMs,
 			LoadingProgress: loading.Progress,
 			LoadingMessage:  loading.Message,
+			Port:            st.Port,
+			Pinned:          st.Pinned,
+			UnloadAfter:     mc.UnloadAfter,
+			IdleMs:          idleMs,
+			ColdLoads:       st.ColdLoads,
+			LastLoadMs:      st.LastLoadDurationMs,
+			Crashes10m:      st.CrashCount10m,
+			BreakerUntil:    breakerUntil,
+			LastStartError:  st.LastStartError,
+			LastTPS:         lastTPS,
+			LastPromptTPS:   lastPromptTPS,
 		})
 	}
 
@@ -223,6 +266,65 @@ func (s *Server) handleAPIUnloadModel(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("OK"))
 }
 
+// handleAPIPinModel pins or unpins a local model against automatic TTL and gpu_yield unloads.
+func (s *Server) handleAPIPinModel(w http.ResponseWriter, r *http.Request) {
+	requested := strings.TrimPrefix(r.PathValue("model"), "/")
+	realName, found := s.cfg.RealModelName(requested)
+	if !found {
+		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
+		return
+	}
+	gov, ok := s.local.(router.ModelGovernanceRouter)
+	if !ok || !s.local.Handles(realName) {
+		swaputil.SendResponse(w, r, http.StatusNotFound, "no local model governance support")
+		return
+	}
+
+	var body struct {
+		Pinned *bool `json:"pinned"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	target := !gov.IsPinned(realName)
+	if body.Pinned != nil {
+		target = *body.Pinned
+	}
+	if err := gov.SetPinned(realName, target); err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	stateWord := "unpinned"
+	if target {
+		stateWord = "pinned"
+	}
+	s.recordOpsEvent("pin", realName, stateWord, "info")
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"model": realName, "pinned": target})
+}
+
+// handleAPIResetModel resets crash counters and clears any open circuit breaker.
+func (s *Server) handleAPIResetModel(w http.ResponseWriter, r *http.Request) {
+	requested := strings.TrimPrefix(r.PathValue("model"), "/")
+	realName, found := s.cfg.RealModelName(requested)
+	if !found {
+		swaputil.SendResponse(w, r, http.StatusNotFound, "model not found")
+		return
+	}
+	gov, ok := s.local.(router.ModelGovernanceRouter)
+	if !ok || !s.local.Handles(realName) {
+		swaputil.SendResponse(w, r, http.StatusNotFound, "no local model governance support")
+		return
+	}
+	if err := gov.ResetModel(realName); err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.recordOpsEvent("reset", realName, "circuit breaker and crash count reset", "info")
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"model": realName, "msg": "ok"})
+}
+
 // handleAPIActivity serves paginated activity table rows.
 func (s *Server) handleAPIActivity(w http.ResponseWriter, r *http.Request) {
 	query, err := parseActivityQuery(r)
@@ -242,8 +344,24 @@ func (s *Server) handleAPIActivity(w http.ResponseWriter, r *http.Request) {
 
 // handleAPIActivityStats serves aggregate activity statistics and histograms.
 func (s *Server) handleAPIActivityStats(w http.ResponseWriter, r *http.Request) {
+	start, err := parseActivityTime(r, "start")
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	end, err := parseActivityTime(r, "end")
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !start.IsZero() && !end.IsZero() && start.After(end) {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, "start must be before end")
+		return
+	}
 	stats, err := s.store.Activity().Stats(r.Context(), store.ActivityStatsQuery{
 		Model: strings.TrimSpace(r.URL.Query().Get("model")),
+		Start: start,
+		End:   end,
 	})
 	if err != nil {
 		swaputil.SendResponse(w, r, http.StatusInternalServerError, "failed to get activity stats")
@@ -251,6 +369,147 @@ func (s *Server) handleAPIActivityStats(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(stats)
+}
+
+// handleAPIActivityInspect analyzes historical requests for error rates,
+// status distributions, top error messages, per-model speed/TTFT stats, and
+// slow/failed anomalies.
+func (s *Server) handleAPIActivityInspect(w http.ResponseWriter, r *http.Request) {
+	query, err := parseActivityQuery(r)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	inspectQuery := store.ActivityInspectQuery{
+		ActivityFilter: query.ActivityFilter,
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("slow_ms")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 {
+			swaputil.SendResponse(w, r, http.StatusBadRequest, "slow_ms must be >= 1")
+			return
+		}
+		inspectQuery.SlowDurationMs = v
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("slow_tps")); raw != "" {
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil || v <= 0 {
+			swaputil.SendResponse(w, r, http.StatusBadRequest, "slow_tps must be > 0")
+			return
+		}
+		inspectQuery.SlowTPS = v
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("sample_limit")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > 200 {
+			swaputil.SendResponse(w, r, http.StatusBadRequest, "sample_limit must be between 1 and 200")
+			return
+		}
+		inspectQuery.SampleLimit = v
+	}
+
+	report, err := s.store.Activity().Inspect(r.Context(), inspectQuery)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, "failed to inspect activity")
+		return
+	}
+	s.metrics.overlayCaptureState(report.FailedSamples)
+	s.metrics.overlayCaptureState(report.SlowSamples)
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(report)
+}
+
+// handleAPIActivityExport exports filtered historical activity rows as JSON or CSV.
+func (s *Server) handleAPIActivityExport(w http.ResponseWriter, r *http.Request) {
+	query, err := parseActivityQuery(r)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if strings.TrimSpace(r.URL.Query().Get("limit")) == "" {
+		query.Limit = 5000
+	}
+	page, err := s.store.Activity().List(r.Context(), query)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, "failed to export activity")
+		return
+	}
+
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="llama-swap-activity.csv"`)
+		cw := csv.NewWriter(w)
+		_ = cw.Write([]string{
+			"id", "timestamp", "src", "model", "task", "route", "peer_id",
+			"req_path", "status", "input_tokens", "cached_tokens", "output_tokens",
+			"prompt_per_second", "tokens_per_second", "ttft_ms", "duration_ms", "error_msg",
+		})
+		for _, e := range page.Data {
+			_ = cw.Write([]string{
+				strconv.Itoa(e.ID),
+				e.Timestamp.UTC().Format(time.RFC3339),
+				e.Src,
+				e.Model,
+				e.Task,
+				e.Route,
+				e.PeerID,
+				e.ReqPath,
+				strconv.Itoa(e.RespStatusCode),
+				strconv.Itoa(e.Tokens.InputTokens),
+				strconv.Itoa(e.Tokens.CachedTokens),
+				strconv.Itoa(e.Tokens.OutputTokens),
+				strconv.FormatFloat(e.Tokens.PromptPerSecond, 'f', 2, 64),
+				strconv.FormatFloat(e.Tokens.TokensPerSecond, 'f', 2, 64),
+				strconv.Itoa(e.TtftMs),
+				strconv.Itoa(e.DurationMs),
+				e.ErrorMsg,
+			})
+		}
+		cw.Flush()
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="llama-swap-activity.json"`)
+	_ = json.NewEncoder(w).Encode(page.Data)
+}
+
+// handleAPIActivityDelete deletes historical activity rows matching query
+// filters (requires at least one filter or ?all=true to prevent accidental wipe).
+func (s *Server) handleAPIActivityDelete(w http.ResponseWriter, r *http.Request) {
+	query, err := parseActivityQuery(r)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	if before := strings.TrimSpace(r.URL.Query().Get("before")); before != "" {
+		t, err := time.Parse(time.RFC3339, before)
+		if err != nil {
+			swaputil.SendResponse(w, r, http.StatusBadRequest, "invalid 'before' timestamp, use RFC3339 format")
+			return
+		}
+		query.End = t
+	}
+
+	f := query.ActivityFilter
+	hasFilter := len(f.Models) > 0 || !f.Start.IsZero() || !f.End.IsZero() ||
+		f.MinID > 0 || f.MaxID > 0 || f.SrcPrefix != "" || f.StatusGroup != "" ||
+		f.StatusCode > 0 || f.Task != "" || f.Route != "" || f.Search != "" ||
+		f.MinDurationMs > 0 || f.MaxTokensPerSec > 0 || f.HasCapture != nil
+	if !hasFilter && strings.ToLower(strings.TrimSpace(r.URL.Query().Get("all"))) != "true" {
+		swaputil.SendResponse(w, r, http.StatusBadRequest, "specify a filter or all=true to delete activity records")
+		return
+	}
+
+	deleted, err := s.store.Activity().Delete(r.Context(), f)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, "failed to delete activity")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]int64{"deleted": deleted})
 }
 
 func parseActivityLimit(raw string) (int, error) {
@@ -368,6 +627,51 @@ func parseActivityQuery(r *http.Request) (store.ActivityQuery, error) {
 		}
 	}
 
+	if raw := strings.TrimSpace(r.URL.Query().Get("status")); raw != "" {
+		lower := strings.ToLower(raw)
+		switch lower {
+		case "error", "2xx", "4xx", "5xx":
+			query.StatusGroup = lower
+		default:
+			code, err := strconv.Atoi(raw)
+			if err != nil || code < 100 || code > 599 {
+				return store.ActivityQuery{}, fmt.Errorf("invalid status filter %q", raw)
+			}
+			query.StatusCode = code
+		}
+	}
+
+	query.Task = strings.TrimSpace(r.URL.Query().Get("task"))
+	query.Route = strings.TrimSpace(r.URL.Query().Get("route"))
+	query.Search = strings.TrimSpace(r.URL.Query().Get("q"))
+
+	if raw := strings.TrimSpace(r.URL.Query().Get("min_duration_ms")); raw != "" {
+		ms, err := strconv.Atoi(raw)
+		if err != nil || ms < 1 {
+			return store.ActivityQuery{}, fmt.Errorf("min_duration_ms must be >= 1")
+		}
+		query.MinDurationMs = ms
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("max_tps")); raw != "" {
+		tps, err := strconv.ParseFloat(raw, 64)
+		if err != nil || tps <= 0 {
+			return store.ActivityQuery{}, fmt.Errorf("max_tps must be > 0")
+		}
+		query.MaxTokensPerSec = tps
+	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("has_capture")); raw != "" {
+		switch strings.ToLower(raw) {
+		case "true", "1":
+			v := true
+			query.HasCapture = &v
+		case "false", "0":
+			v := false
+			query.HasCapture = &v
+		default:
+			return store.ActivityQuery{}, fmt.Errorf("has_capture must be true or false")
+		}
+	}
+
 	return query, nil
 }
 
@@ -444,14 +748,18 @@ func (s *Server) tailcatExposedModelIDs() []string {
 	return ids
 }
 
-// handleAPIHardware serves the hardware snapshot captured at process startup.
+// handleAPIHardware serves the hardware snapshot captured at process startup
+// (or refreshed via POST /api/hardware/refresh).
 func (s *Server) handleAPIHardware(w http.ResponseWriter, r *http.Request) {
-	if s.hardware == nil {
+	s.hwMu.RLock()
+	hardware := s.hardware
+	s.hwMu.RUnlock()
+	if hardware == nil {
 		swaputil.SendResponse(w, r, http.StatusServiceUnavailable, "hardware detection unavailable")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(s.hardware); err != nil {
+	if err := json.NewEncoder(w).Encode(hardware); err != nil {
 		s.logs.ProxyLogs.Warnf("failed to encode hardware snapshot: %v", err)
 	}
 }
@@ -503,6 +811,7 @@ const (
 	msgTypeUIConfig    messageType = "uiConfig"
 	msgTypeProfile     messageType = "profileChanged"
 	msgTypePause       messageType = "pauseChanged"
+	msgTypeOpsEvent    messageType = "opsEvent"
 )
 
 // sendDropReportInterval is how often an SSE handler reports messages that
@@ -638,10 +947,18 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
+		sendOpsEvent := func(ev swaputil.OpsEventNotice) {
+			if j, err := json.Marshal(ev); err == nil {
+				send(messageEnvelope{Type: msgTypeOpsEvent, Data: string(j)})
+			}
+		}
+
 		unsubscribe := []context.CancelFunc{
 			event.On(func(e swaputil.ProcessStateChangeEvent) { sendModels() }),
 			event.On(func(e swaputil.ProcessLoadingEvent) { sendModels() }),
 			event.On(func(e swaputil.ModelCapabilitiesChangedEvent) { sendModels() }),
+			event.On(func(e swaputil.ModelGovernanceChangedEvent) { sendModels() }),
+			event.On(func(e swaputil.ProcessCrashEvent) { sendModels() }),
 			event.On(func(e swaputil.ConfigFileChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.PeerCatalogChangedEvent) { sendModels() }),
 			event.On(func(e swaputil.ProfileChangedEvent) {
@@ -651,6 +968,7 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 			event.On(func(e ActivityLogEvent) { sendActivity(e.Metrics.ID) }),
 			event.On(func(e swaputil.InFlightRequestsEvent) { sendInFlight(e) }),
 			event.On(func(e swaputil.InferencePausedEvent) { sendPause() }),
+			event.On(func(e swaputil.OpsEventNotice) { sendOpsEvent(e) }),
 		}
 
 		// initial payload

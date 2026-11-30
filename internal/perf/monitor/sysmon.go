@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -11,7 +13,9 @@ import (
 
 	"github.com/mostlygeek/llama-swap/internal/config"
 	"github.com/mostlygeek/llama-swap/internal/perf"
+	"github.com/shirou/gopsutil/v4/common"
 	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
 	psnet "github.com/shirou/gopsutil/v4/net"
@@ -127,6 +131,23 @@ func (s *Sysmon) Collect(ctx context.Context) ([]perf.Metric, error) {
 		}
 	}
 
+	// Skip live host disk, thermal, and Windows commit memory probes when running
+	// against a HOST_PROC test fixture so fixture tests remain deterministic across CI machines.
+	if ctx.Value(common.EnvKey) == nil {
+		out = append(out, s.collectDisks(ctx)...)
+		if s.goos == "linux" {
+			if temp, ok := readLinuxThermalTemp("/sys/class/thermal"); ok {
+				sys(perf.MetricSystemTemp, temp, perf.UnitCelsius)
+			}
+		}
+		if s.goos == "windows" {
+			if commitUsed, commitLimit, ok := readWindowsCommitMemory(); ok {
+				sys(perf.MetricMemCommitUsed, float64(commitUsed), perf.UnitBytes)
+				sys(perf.MetricMemCommitLimit, float64(commitLimit), perf.UnitBytes)
+			}
+		}
+	}
+
 	return out, nil
 }
 
@@ -194,4 +215,147 @@ func cpuUsage(prev, cur []cpu.TimesStat, goos string) []float64 {
 		}
 	}
 	return out
+}
+
+var skippedFSTypes = map[string]bool{
+	"autofs":      true,
+	"binfmt_misc": true,
+	"bpf":         true,
+	"cgroup":      true,
+	"cgroup2":     true,
+	"configfs":    true,
+	"debugfs":     true,
+	"devfs":       true,
+	"devpts":      true,
+	"devtmpfs":    true,
+	"efivarfs":    true,
+	"fusectl":     true,
+	"hugetlbfs":   true,
+	"mqueue":      true,
+	"nsfs":        true,
+	"proc":        true,
+	"pstore":      true,
+	"ramfs":       true,
+	"rpc_pipefs":  true,
+	"securityfs":  true,
+	"selinuxfs":   true,
+	"squashfs":    true,
+	"sysfs":       true,
+	"tmpfs":       true,
+	"tracefs":     true,
+}
+
+func shouldSkipPartition(p disk.PartitionStat, goos string) bool {
+	if p.Mountpoint == "" {
+		return true
+	}
+	fs := strings.ToLower(strings.TrimSpace(p.Fstype))
+	if skippedFSTypes[fs] {
+		return true
+	}
+	if fs == "overlay" && p.Mountpoint != "/" {
+		return true
+	}
+	if goos == "darwin" {
+		if strings.HasPrefix(p.Mountpoint, "/System/Volumes/") && p.Mountpoint != "/System/Volumes/Data" {
+			return true
+		}
+		if strings.HasPrefix(p.Mountpoint, "/private/") || strings.HasPrefix(p.Mountpoint, "/dev") {
+			return true
+		}
+	}
+	if goos == "linux" {
+		for _, prefix := range []string{"/proc", "/sys", "/dev", "/run", "/snap"} {
+			if p.Mountpoint == prefix || strings.HasPrefix(p.Mountpoint, prefix+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Sysmon) collectDisks(ctx context.Context) []perf.Metric {
+	parts, err := disk.PartitionsWithContext(ctx, false)
+	if err != nil {
+		return nil
+	}
+	seenMount := make(map[string]bool)
+	seenDev := make(map[string]bool)
+	var out []perf.Metric
+	idx := 0
+	for _, p := range parts {
+		if shouldSkipPartition(p, s.goos) || seenMount[p.Mountpoint] {
+			continue
+		}
+		// On Linux/macOS avoid double-counting bind mounts of the same block device.
+		if s.goos != "windows" && strings.HasPrefix(p.Device, "/dev/") && seenDev[p.Device] {
+			continue
+		}
+		usage, err := disk.UsageWithContext(ctx, p.Mountpoint)
+		if err != nil || usage.Total == 0 {
+			continue
+		}
+		seenMount[p.Mountpoint] = true
+		if p.Device != "" {
+			seenDev[p.Device] = true
+		}
+		dev := perf.Device{
+			Kind:  perf.DeviceDisk,
+			ID:    "disk:" + p.Mountpoint,
+			Index: idx,
+			Name:  p.Mountpoint,
+		}
+		idx++
+		out = append(out,
+			perf.NewMetric(perf.MetricDiskTotal, dev, float64(usage.Total), perf.UnitBytes),
+			perf.NewMetric(perf.MetricDiskUsed, dev, float64(usage.Used), perf.UnitBytes),
+			perf.NewMetric(perf.MetricDiskFree, dev, float64(usage.Free), perf.UnitBytes),
+			perf.NewMetric(perf.MetricDiskUtil, dev, math.Min(100, math.Max(0, usage.UsedPercent)), perf.UnitPercent),
+		)
+	}
+	return out
+}
+
+func readLinuxThermalTemp(thermalRoot string) (float64, bool) {
+	zones, err := filepath.Glob(filepath.Join(thermalRoot, "thermal_zone*"))
+	if err != nil || len(zones) == 0 {
+		return 0, false
+	}
+	preferredTypes := map[string]int{
+		"x86_pkg_temp": 1,
+		"k10temp":      1,
+		"coretemp":     2,
+		"cpu-thermal":  2,
+		"soc-thermal":  2,
+		"acpitz":       3,
+	}
+	bestRank := 99
+	bestTemp := 0.0
+	found := false
+	for _, zone := range zones {
+		rawTemp, err := os.ReadFile(filepath.Join(zone, "temp"))
+		if err != nil {
+			continue
+		}
+		milliC, err := strconv.ParseFloat(strings.TrimSpace(string(rawTemp)), 64)
+		if err != nil {
+			continue
+		}
+		c := milliC / 1000.0
+		if c <= 0 || c >= 150 {
+			continue
+		}
+		zTypeBytes, _ := os.ReadFile(filepath.Join(zone, "type"))
+		zType := strings.ToLower(strings.TrimSpace(string(zTypeBytes)))
+		rank := 10
+		if r, ok := preferredTypes[zType]; ok {
+			rank = r
+		}
+		if !found || rank < bestRank || (rank == bestRank && c > bestTemp) {
+			bestRank = rank
+			bestTemp = c
+			found = true
+		}
+	}
+	return bestTemp, found
 }

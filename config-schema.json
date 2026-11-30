@@ -721,11 +721,128 @@
                         ]
                     },
                     "description": "Monitors to run. Empty auto detects the monitors for the platform, in order of preference: each metric comes from the first monitor that reports it, and after a few readings monitors that add nothing are stopped. Listed monitors always run; when two report the same metric for the same device, the one listed later wins."
+                },
+                "retention": {
+                    "type": "object",
+                    "properties": {
+                        "persist": {
+                            "type": "boolean",
+                            "default": true,
+                            "description": "Persist performance samples to SQLite for 24h and 7d historical charts."
+                        },
+                        "rawHours": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 48,
+                            "description": "Hours to retain raw per-interval samples."
+                        },
+                        "minuteDays": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 30,
+                            "description": "Days to retain 1-minute aggregated samples."
+                        },
+                        "hourDays": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 365,
+                            "description": "Days to retain 1-hour aggregated samples."
+                        }
+                    },
+                    "additionalProperties": false,
+                    "default": {},
+                    "description": "SQLite persistence and rollup retention for performance history."
                 }
             },
             "additionalProperties": false,
             "default": {},
             "description": "Configuration for CPU, RAM and GPU monitoring statistics."
+        },
+        "alerts": {
+            "type": "object",
+            "properties": {
+                "webhookUrl": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional HTTP POST webhook URL notified when an alert rule triggers."
+                },
+                "rules": {
+                    "type": "array",
+                    "default": [],
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "name",
+                            "metric",
+                            "op",
+                            "value"
+                        ],
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "metric": {
+                                "type": "string",
+                                "minLength": 1
+                            },
+                            "op": {
+                                "type": "string",
+                                "enum": [
+                                    ">",
+                                    "<",
+                                    ">=",
+                                    "<="
+                                ]
+                            },
+                            "value": {
+                                "type": "number"
+                            },
+                            "forSeconds": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "default": 0
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    "description": "Threshold alert rules evaluated over GPU, host, disk and request error-rate metrics."
+                }
+            },
+            "additionalProperties": false,
+            "default": {},
+            "description": "Threshold alerting and optional webhook notifications."
+        },
+        "gpuYield": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Unload unpinned idle models when external processes consume GPU VRAM."
+                },
+                "otherVramMiB": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 2048,
+                    "description": "External VRAM usage threshold in MiB that triggers yielding."
+                },
+                "holdSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 30,
+                    "description": "Duration in seconds external VRAM must stay above threshold before unloading idle models."
+                },
+                "sweepIntervalSeconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "default": 30,
+                    "description": "How often external GPU VRAM usage is checked."
+                }
+            },
+            "additionalProperties": false,
+            "default": {},
+            "description": "Automatic GPU memory yielding for interactive applications."
         },
         "helpagent": {
             "type": "object",
@@ -1124,6 +1241,46 @@
                         },
                         "additionalProperties": false,
                         "description": "Defines what the model accepts for input, output and other metadata. Used in v1/models to inform clients what the model can do. Fields left unset are filled in automatically from the upstream server unless disableAuto is true."
+                    },
+                    "restart": {
+                        "type": "object",
+                        "properties": {
+                            "enabled": {
+                                "type": "boolean",
+                                "default": false,
+                                "description": "Enable automatic restart with backoff and crash circuit breaking."
+                            },
+                            "backoffSeconds": {
+                                "type": "array",
+                                "items": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                },
+                                "default": [5, 30, 120],
+                                "description": "Delay sequence in seconds between restart attempts."
+                            },
+                            "maxCrashes": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "default": 3,
+                                "description": "Number of crashes within windowSeconds that trips the circuit breaker."
+                            },
+                            "windowSeconds": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "default": 600,
+                                "description": "Sliding time window in seconds for counting crashes."
+                            },
+                            "cooldownSeconds": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "default": 900,
+                                "description": "Cooldown seconds before an open circuit breaker automatically resets."
+                            }
+                        },
+                        "additionalProperties": false,
+                        "default": {},
+                        "description": "Automatic crash restart backoff and circuit breaker settings."
                     }
                 }
             }

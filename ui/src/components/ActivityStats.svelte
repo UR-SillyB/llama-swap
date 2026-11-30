@@ -17,9 +17,20 @@
   const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
   const items = $derived([
     { label: "Requests", value: stats?.total_requests ?? 0, unit: "completed" },
+    { label: "Errors", value: stats?.error_requests ?? 0, unit: "failed" },
     { label: "Cached", value: stats?.total_cache_tokens ?? 0, unit: "tokens" },
     { label: "Processed", value: stats?.total_input_tokens ?? 0, unit: "tokens" },
     { label: "Generated", value: stats?.total_output_tokens ?? 0, unit: "tokens" },
+    {
+      label: "Avg Decode",
+      value: Number((stats?.avg_tokens_per_second ?? 0).toFixed(1)),
+      unit: "tok/s",
+    },
+    {
+      label: "Avg TTFT",
+      value: Math.round(stats?.avg_ttft_ms ?? 0),
+      unit: "ms",
+    },
   ]);
   const histogramCollapsed = persistentStore<boolean>("activity-histogram-collapsed", false);
 </script>
@@ -62,7 +73,7 @@
       </div>
     </div>
   {/if}
-  <div class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
+  <div class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
     {#each items as item}
       <div class="min-w-0">
         <div class="text-muted-foreground text-xs uppercase tracking-wider">{item.label}</div>

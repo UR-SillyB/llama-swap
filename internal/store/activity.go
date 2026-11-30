@@ -46,6 +46,9 @@ type ActivityLogEntry struct {
 	RespStatusCode  int          `json:"resp_status_code"`
 	Tokens          TokenMetrics `json:"tokens"`
 	DurationMs      int          `json:"duration_ms"`
+	TtftMs          int          `json:"ttft_ms"`
+	QueueMs         int          `json:"queue_ms"`
+	ColdLoad        bool         `json:"cold_load"`
 	// CaptureID names this row's request/response capture, or is empty
 	// when none was taken. A set CaptureID does not guarantee the capture
 	// still exists: captures are pruned by size. HasCapture reports that.
@@ -58,12 +61,20 @@ type ActivityLogEntry struct {
 // ActivityFilter narrows which activity rows a query matches. The zero value
 // matches every row, and each field is independent: set fields are ANDed.
 type ActivityFilter struct {
-	Models    []string  // model IN (...); blank entries are ignored, empty matches all models
-	Start     time.Time // inclusive lower bound on Timestamp; zero is unbounded
-	End       time.Time // inclusive upper bound on Timestamp; zero is unbounded
-	MinID     int       // inclusive lower bound on ID; 0 is unbounded
-	MaxID     int       // inclusive upper bound on ID; 0 is unbounded
-	SrcPrefix string    // literal source prefix; empty matches every source
+	Models          []string  // model IN (...); blank entries are ignored, empty matches all models
+	Start           time.Time // inclusive lower bound on Timestamp; zero is unbounded
+	End             time.Time // inclusive upper bound on Timestamp; zero is unbounded
+	MinID           int       // inclusive lower bound on ID; 0 is unbounded
+	MaxID           int       // inclusive upper bound on ID; 0 is unbounded
+	SrcPrefix       string    // literal source prefix; empty matches every source
+	StatusGroup     string    // "error", "2xx", "4xx", "5xx"; empty matches all
+	StatusCode      int       // exact HTTP status code; 0 matches all
+	Task            string    // exact inference task; empty matches all
+	Route           string    // "local" or "peer"; empty matches all
+	Search          string    // case-insensitive substring across model, src, path, error
+	MinDurationMs   int       // duration_ms >= MinDurationMs; 0 is unbounded
+	MaxTokensPerSec float64   // 0 < tokens_per_second <= MaxTokensPerSec; <=0 is unbounded
+	HasCapture      *bool     // non-nil filters by presence of capture_id
 }
 
 // ActivityQuery selects one page of activity rows.
@@ -109,6 +120,8 @@ var activitySortKeys = []string{
 	"drafted",
 	"prompt_speed",
 	"gen_speed",
+	"ttft",
+	"queue",
 	"duration",
 }
 
@@ -148,16 +161,81 @@ func TotalPages(total, limit int) int {
 // ActivityStatsQuery narrows a Stats call. An empty Model matches all models.
 type ActivityStatsQuery struct {
 	Model string
+	Start time.Time
+	End   time.Time
 }
 
 // ActivityStats are aggregate totals and speed histograms over activity rows.
 type ActivityStats struct {
 	TotalRequests       int            `json:"total_requests"`
+	SuccessRequests     int            `json:"success_requests"`
+	ErrorRequests       int            `json:"error_requests"`
 	TotalInputTokens    int            `json:"total_input_tokens"`
 	TotalOutputTokens   int            `json:"total_output_tokens"`
 	TotalCacheTokens    int            `json:"total_cache_tokens"`
+	AvgPromptPerSecond  float64        `json:"avg_prompt_per_second"`
+	AvgTokensPerSecond  float64        `json:"avg_tokens_per_second"`
+	AvgTtftMs           float64        `json:"avg_ttft_ms"`
+	AvgDurationMs       float64        `json:"avg_duration_ms"`
 	PromptHistogram     *HistogramData `json:"prompt_histogram"`
 	GenerationHistogram *HistogramData `json:"gen_histogram"`
+	TtftHistogram       *HistogramData `json:"ttft_histogram"`
+}
+
+// ActivityInspectQuery configures historical request inspection and anomaly
+// detection.
+type ActivityInspectQuery struct {
+	ActivityFilter
+	SlowDurationMs int     // requests with duration_ms >= SlowDurationMs are flagged slow (default 10000)
+	SlowTPS        float64 // requests with 0 < tokens_per_second <= SlowTPS are flagged slow (default 5.0)
+	SampleLimit    int     // max failed/slow rows returned (default 20)
+}
+
+type StatusCount struct {
+	StatusCode int `json:"status_code"`
+	Count      int `json:"count"`
+}
+
+type ErrorSummary struct {
+	ErrorMsg string    `json:"error_msg"`
+	Model    string    `json:"model,omitempty"`
+	Count    int       `json:"count"`
+	LastSeen time.Time `json:"last_seen"`
+}
+
+type ModelActivitySummary struct {
+	Model              string  `json:"model"`
+	Requests           int     `json:"requests"`
+	SuccessCount       int     `json:"success_count"`
+	ErrorCount         int     `json:"error_count"`
+	ErrorRatePercent   float64 `json:"error_rate_percent"`
+	AvgDurationMs      float64 `json:"avg_duration_ms"`
+	P95DurationMs      float64 `json:"p95_duration_ms"`
+	AvgTtftMs          float64 `json:"avg_ttft_ms"`
+	P95TtftMs          float64 `json:"p95_ttft_ms"`
+	AvgTokensPerSecond float64 `json:"avg_tokens_per_second"`
+	P50TokensPerSecond float64 `json:"p50_tokens_per_second"`
+	AvgPromptPerSecond float64 `json:"avg_prompt_per_second"`
+	TotalInputTokens   int     `json:"total_input_tokens"`
+	TotalOutputTokens  int     `json:"total_output_tokens"`
+}
+
+// ActivityInspectReport summarizes historical request health, latency/speed
+// distributions, error groupings, and slow/failed anomalies.
+type ActivityInspectReport struct {
+	AnalyzedAt       time.Time              `json:"analyzed_at"`
+	TotalRequests    int                    `json:"total_requests"`
+	SuccessRequests  int                    `json:"success_requests"`
+	ErrorRequests    int                    `json:"error_requests"`
+	ErrorRatePercent float64                `json:"error_rate_percent"`
+	SlowRequests     int                    `json:"slow_requests"`
+	SlowDurationMs   int                    `json:"slow_duration_ms"`
+	SlowTPS          float64                `json:"slow_tps"`
+	StatusBreakdown  []StatusCount          `json:"status_breakdown"`
+	TopErrors        []ErrorSummary         `json:"top_errors"`
+	ModelSummaries   []ModelActivitySummary `json:"model_summaries"`
+	FailedSamples    []ActivityLogEntry     `json:"failed_samples"`
+	SlowSamples      []ActivityLogEntry     `json:"slow_samples"`
 }
 
 // HistogramData is a binned distribution with percentile summaries.

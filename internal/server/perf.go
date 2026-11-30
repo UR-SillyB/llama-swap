@@ -201,12 +201,14 @@ func perfKindOrder(kind string) int {
 		return 0
 	case perf.DeviceCPU:
 		return 1
-	case perf.DeviceNet:
+	case perf.DeviceDisk:
 		return 2
-	case perf.DeviceGPU:
+	case perf.DeviceNet:
 		return 3
+	case perf.DeviceGPU:
+		return 4
 	}
-	return 4
+	return 5
 }
 
 // sortLine sorts a series by time, keeping the order of equal times.
@@ -236,6 +238,7 @@ type promFamily struct {
 
 var cpuLabels = func(d perf.Device) string { return fmt.Sprintf(`core="%d"`, d.Index) }
 var noLabels = func(perf.Device) string { return "" }
+var diskLabels = func(d perf.Device) string { return fmt.Sprintf(`mount="%s"`, sanitizeLabel(d.Name)) }
 var gpuLabels = func(d perf.Device) string {
 	return fmt.Sprintf(`gpu="%s",id="%d",name="%s"`, sanitizeLabel(d.ID), d.Index, sanitizeLabel(d.Name))
 }
@@ -250,8 +253,15 @@ var promFamilies = []struct {
 	{perf.MetricMemUsed, promFamily{"llamaswap_memory_used_bytes", "Used memory in bytes", "gauge", noLabels}},
 	{perf.MetricMemFree, promFamily{"llamaswap_memory_free_bytes", "Free memory in bytes", "gauge", noLabels}},
 	{perf.MetricMemAvailable, promFamily{"llamaswap_memory_available_bytes", "Memory available without swapping, including reclaimable cache, in bytes", "gauge", noLabels}},
+	{perf.MetricMemCommitUsed, promFamily{"llamaswap_memory_commit_used_bytes", "Windows virtual commit memory used in bytes", "gauge", noLabels}},
+	{perf.MetricMemCommitLimit, promFamily{"llamaswap_memory_commit_limit_bytes", "Windows virtual commit memory limit in bytes", "gauge", noLabels}},
 	{perf.MetricSwapTotal, promFamily{"llamaswap_swap_total_bytes", "Total swap in bytes", "gauge", noLabels}},
 	{perf.MetricSwapUsed, promFamily{"llamaswap_swap_used_bytes", "Used swap in bytes", "gauge", noLabels}},
+	{perf.MetricSystemTemp, promFamily{"llamaswap_system_temperature_celsius", "Host CPU/SoC thermal sensor temperature in Celsius", "gauge", noLabels}},
+	{perf.MetricDiskTotal, promFamily{"llamaswap_disk_total_bytes", "Total disk capacity in bytes", "gauge", diskLabels}},
+	{perf.MetricDiskUsed, promFamily{"llamaswap_disk_used_bytes", "Used disk space in bytes", "gauge", diskLabels}},
+	{perf.MetricDiskFree, promFamily{"llamaswap_disk_free_bytes", "Free disk space in bytes", "gauge", diskLabels}},
+	{perf.MetricDiskUtil, promFamily{"llamaswap_disk_util_percent", "Disk space used percent (0-100)", "gauge", diskLabels}},
 	{perf.MetricGPUTemp, promFamily{"llamaswap_gpu_temperature_celsius", "GPU temperature in Celsius", "gauge", gpuLabels}},
 	{perf.MetricGPUMemTemp, promFamily{"llamaswap_gpu_vram_temperature_celsius", "GPU VRAM temperature in Celsius", "gauge", gpuLabels}},
 	{perf.MetricGPUUtil, promFamily{"llamaswap_gpu_util_percent", "GPU utilization percent (0-100)", "gauge", gpuLabels}},
@@ -259,6 +269,9 @@ var promFamilies = []struct {
 	{perf.MetricGPUMemTotal, promFamily{"llamaswap_gpu_memory_total_bytes", "GPU memory total in bytes", "gauge", gpuLabels}},
 	{perf.MetricGPUFan, promFamily{"llamaswap_gpu_fan_speed_percent", "GPU fan speed percent (0-100)", "gauge", gpuLabels}},
 	{perf.MetricGPUPower, promFamily{"llamaswap_gpu_power_draw_watts", "GPU power draw in watts", "gauge", gpuLabels}},
+	{perf.MetricGPUClockSM, promFamily{"llamaswap_gpu_clock_sm_mhz", "GPU SM clock frequency in MHz", "gauge", gpuLabels}},
+	{perf.MetricGPUClockMem, promFamily{"llamaswap_gpu_clock_mem_mhz", "GPU memory clock frequency in MHz", "gauge", gpuLabels}},
+	{perf.MetricGPUThrottle, promFamily{"llamaswap_gpu_throttled", "Whether GPU hardware throttling is active (1 = yes, 0 = no)", "gauge", gpuLabels}},
 }
 
 // writePrometheus writes metrics in the Prometheus text format. Metrics that

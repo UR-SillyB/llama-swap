@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/event"
@@ -60,6 +61,14 @@ type metricsMonitor struct {
 	pruneStop context.CancelFunc
 	pruneDone chan struct{}
 	closeOnce sync.Once
+
+	speedMu     sync.RWMutex
+	modelSpeeds map[string]modelSpeedSnapshot
+}
+
+type modelSpeedSnapshot struct {
+	DecodeTPS  float64
+	PrefillTPS float64
 }
 
 // capturePruneTimeout bounds one background prune. A prune after
@@ -76,6 +85,7 @@ func newMetricsMonitor(logger *logmon.Monitor, maxMetrics int, captureBufferMB i
 		store:          st,
 		maxMetrics:     maxMetrics,
 		enableCaptures: captureBufferMB > 0,
+		modelSpeeds:    make(map[string]modelSpeedSnapshot),
 	}
 	if captureBufferMB > 0 {
 		mm.maxCaptureBytes = int64(captureBufferMB) * 1024 * 1024
@@ -148,7 +158,26 @@ func (mp *metricsMonitor) queueMetrics(metric ActivityLogEntry) (ActivityLogEntr
 
 // emitMetric publishes an ActivityLogEvent for the given metric.
 func (mp *metricsMonitor) emitMetric(metric ActivityLogEntry) {
+	if metric.Model != "" && (metric.Tokens.TokensPerSecond > 0 || metric.Tokens.PromptPerSecond > 0) {
+		mp.speedMu.Lock()
+		snap := mp.modelSpeeds[metric.Model]
+		if metric.Tokens.TokensPerSecond > 0 {
+			snap.DecodeTPS = metric.Tokens.TokensPerSecond
+		}
+		if metric.Tokens.PromptPerSecond > 0 {
+			snap.PrefillTPS = metric.Tokens.PromptPerSecond
+		}
+		mp.modelSpeeds[metric.Model] = snap
+		mp.speedMu.Unlock()
+	}
 	event.Emit(ActivityLogEvent{Metrics: metric})
+}
+
+func (mp *metricsMonitor) ModelSpeed(modelID string) (decodeTPS, prefillTPS float64) {
+	mp.speedMu.RLock()
+	snap := mp.modelSpeeds[modelID]
+	mp.speedMu.RUnlock()
+	return snap.DecodeTPS, snap.PrefillTPS
 }
 
 // overlayCaptureState sets HasCapture on entries whose capture is still in
@@ -251,6 +280,7 @@ func (mp *metricsMonitor) newEntry(modelID string, task hint.Task, r *http.Reque
 		RespContentType: recorder.Header().Get("Content-Type"),
 		RespStatusCode:  recorder.Status(),
 		DurationMs:      int(time.Since(recorder.StartTime()).Milliseconds()),
+		TtftMs:          -1,
 		Tokens:          TokenMetrics{ReasoningTokens: -1},
 	}
 	tm.Src = activitySource(r)
@@ -261,6 +291,8 @@ func (mp *metricsMonitor) newEntry(modelID string, task hint.Task, r *http.Reque
 	if h := hint.From(r.Context()); h != nil {
 		tm.Route = string(h.Route)
 		tm.PeerID = h.PeerID
+		tm.QueueMs = h.QueueMs
+		tm.ColdLoad = h.ColdLoad
 		upstream = h.Upstream
 	}
 
@@ -351,12 +383,14 @@ func (mp *metricsMonitor) record(modelID string, task hint.Task, r *http.Request
 		body = decoded
 	}
 
+	tm.TtftMs = recorder.TtftMs()
 	if u, err := usage.Extract(upstream, r.URL.Path, recorder.Header().Get("Content-Type"), body, recorder.StartTime()); err != nil {
 		mp.logger.Warnf("metrics: %v, path=%s, recording minimal metrics", err, r.URL.Path)
 	} else if u.Found {
 		tm.Tokens = u.Tokens
 		tm.DurationMs = u.DurationMs
 	}
+	applyFallbackSpeed(&tm, recorder.Header().Get("Content-Type"))
 
 	tm.CaptureID = mp.newCaptureID(tm.Timestamp)
 	stored, ok := mp.queueMetrics(tm)
@@ -507,6 +541,9 @@ type responseBodyCopier struct {
 	wroteHeader bool
 	start       time.Time
 
+	firstByteUnixNano    atomic.Int64
+	firstContentUnixNano atomic.Int64
+
 	// realtime, when set, taps the connection Hijack hands out so a
 	// /v1/realtime websocket can be tallied. See realtime.go.
 	realtime *realtimeSession
@@ -533,7 +570,63 @@ func (w *responseBodyCopier) Write(b []byte) (int, error) {
 	if w.status == http.StatusSwitchingProtocols {
 		return w.ResponseWriter.Write(b)
 	}
+	if len(b) > 0 && w.status == http.StatusOK {
+		nowNano := time.Now().UnixNano()
+		w.firstByteUnixNano.CompareAndSwap(0, nowNano)
+		if w.firstContentUnixNano.Load() == 0 &&
+			strings.Contains(strings.ToLower(w.Header().Get("Content-Type")), "text/event-stream") &&
+			looksLikeTokenChunk(b) {
+			w.firstContentUnixNano.CompareAndSwap(0, nowNano)
+		}
+	}
 	return w.tee.Write(b)
+}
+
+func looksLikeTokenChunk(b []byte) bool {
+	return bytes.Contains(b, []byte(`"delta"`)) ||
+		bytes.Contains(b, []byte(`"content"`)) ||
+		bytes.Contains(b, []byte(`"text"`)) ||
+		bytes.Contains(b, []byte(`"choices"`)) ||
+		bytes.Contains(b, []byte(`"completion"`))
+}
+
+// TtftMs returns measured time-to-first-token (or first byte) in milliseconds
+// for successful responses, or -1 if no response body was written.
+func (w *responseBodyCopier) TtftMs() int {
+	if w.status != http.StatusOK {
+		return -1
+	}
+	ts := w.firstContentUnixNano.Load()
+	if ts == 0 {
+		ts = w.firstByteUnixNano.Load()
+	}
+	if ts == 0 {
+		return -1
+	}
+	ms := int((ts - w.start.UnixNano()) / int64(time.Millisecond))
+	return max(1, ms)
+}
+
+// applyFallbackSpeed estimates generation and prefill speed from wall-clock
+// duration and measured TTFT when the upstream response omitted explicit rates.
+func applyFallbackSpeed(tm *ActivityLogEntry, contentType string) {
+	if tm.RespStatusCode != http.StatusOK {
+		return
+	}
+	isStream := strings.Contains(strings.ToLower(contentType), "text/event-stream")
+	if tm.Tokens.TokensPerSecond <= 0 && tm.Tokens.OutputTokens > 0 && tm.DurationMs > 0 {
+		if isStream && tm.TtftMs > 0 && tm.DurationMs > tm.TtftMs {
+			tm.Tokens.TokensPerSecond = float64(tm.Tokens.OutputTokens) / (float64(tm.DurationMs-tm.TtftMs) / 1000.0)
+		} else {
+			tm.Tokens.TokensPerSecond = float64(tm.Tokens.OutputTokens) / (float64(tm.DurationMs) / 1000.0)
+		}
+	}
+	if tm.Tokens.PromptPerSecond <= 0 && tm.Tokens.InputTokens > 0 && tm.TtftMs > 0 && isStream {
+		uncached := tm.Tokens.InputTokens - max(tm.Tokens.CachedTokens, 0)
+		if uncached > 0 {
+			tm.Tokens.PromptPerSecond = float64(uncached) / (float64(tm.TtftMs) / 1000.0)
+		}
+	}
 }
 
 func (w *responseBodyCopier) WriteHeader(statusCode int) {

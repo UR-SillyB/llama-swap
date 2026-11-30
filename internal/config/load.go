@@ -74,6 +74,12 @@ func LoadConfigFromReader(r io.Reader) (Config, error) {
 	if err = config.Performance.Validate(); err != nil {
 		return Config{}, fmt.Errorf("performance: %w", err)
 	}
+	if err = config.Alerts.Validate(); err != nil {
+		return Config{}, err
+	}
+	if err = config.GPUYield.Validate(); err != nil {
+		return Config{}, err
+	}
 
 	if config.StartPort < 1 {
 		return Config{}, fmt.Errorf("startPort must be greater than 1")

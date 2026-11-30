@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/config"
+	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/hint"
 	"github.com/mostlygeek/llama-swap/internal/logmon"
 	"github.com/mostlygeek/llama-swap/internal/process"
@@ -64,6 +65,9 @@ type baseRouter struct {
 
 	runDone chan struct{}
 
+	pinnedMu sync.RWMutex
+	pinned   map[string]bool
+
 	// startGate, when set, is called before every swap. A non-nil error
 	// refuses the swap: nothing is stopped or started and the swap's waiters
 	// get the error. See SetStartGate.
@@ -95,6 +99,7 @@ func newBaseRouter(
 		shutdownFn:  shutdownFn,
 		procCtx:     procCtx,
 		procCancel:  procCancel,
+		pinned:      make(map[string]bool),
 		handlerCh:   make(chan scheduler.HandlerReq),
 		cancelCh:    make(chan scheduler.HandlerReq),
 		shutdownCh:  make(chan shutdownReq),
@@ -438,9 +443,84 @@ func (b *baseRouter) RunningStatus() map[string]process.Status {
 		if st.State == process.StateStopped || st.State == process.StateShutdown {
 			continue
 		}
+		if b.IsPinned(id) {
+			st.Pinned = true
+		}
 		running[id] = st
 	}
 	return running
+}
+
+// AllStatus returns status snapshots for all known local processes, including stopped ones.
+func (b *baseRouter) AllStatus() map[string]process.Status {
+	out := make(map[string]process.Status, len(b.processes))
+	pinned := b.PinnedModels()
+	for id, p := range b.processes {
+		st := p.Status()
+		if pinned[id] {
+			st.Pinned = true
+		}
+		out[id] = st
+	}
+	return out
+}
+
+type pinnableProcess interface {
+	SetPinned(bool)
+}
+
+type resettableProcess interface {
+	ResetBreaker()
+}
+
+// SetPinned pins or unpins a local model against automatic TTL and gpu_yield unloads.
+func (b *baseRouter) SetPinned(modelID string, pinned bool) error {
+	p, ok := b.processes[modelID]
+	if !ok {
+		return fmt.Errorf("unknown model %q", modelID)
+	}
+	b.pinnedMu.Lock()
+	b.pinned[modelID] = pinned
+	b.pinnedMu.Unlock()
+	if pp, ok := p.(pinnableProcess); ok {
+		pp.SetPinned(pinned)
+	}
+	event.Emit(swaputil.ModelGovernanceChangedEvent{ModelID: modelID})
+	return nil
+}
+
+// IsPinned reports whether modelID is currently pinned.
+func (b *baseRouter) IsPinned(modelID string) bool {
+	b.pinnedMu.RLock()
+	v := b.pinned[modelID]
+	b.pinnedMu.RUnlock()
+	return v
+}
+
+// PinnedModels returns a copy of currently pinned model flags.
+func (b *baseRouter) PinnedModels() map[string]bool {
+	b.pinnedMu.RLock()
+	out := make(map[string]bool, len(b.pinned))
+	for k, v := range b.pinned {
+		if v {
+			out[k] = true
+		}
+	}
+	b.pinnedMu.RUnlock()
+	return out
+}
+
+// ResetModel resets a model's crash history and clears any open circuit breaker.
+func (b *baseRouter) ResetModel(modelID string) error {
+	p, ok := b.processes[modelID]
+	if !ok {
+		return fmt.Errorf("unknown model %q", modelID)
+	}
+	if rp, ok := p.(resettableProcess); ok {
+		rp.ResetBreaker()
+	}
+	event.Emit(swaputil.ModelGovernanceChangedEvent{ModelID: modelID})
+	return nil
 }
 
 // Unload stops the named models, or every running model when none are named.
@@ -584,6 +664,12 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
+	dispatchStart := time.Now()
+	coldLoad := false
+	if p, ok := b.processes[data.ModelID]; ok {
+		coldLoad = p.State() != process.StateReady
+	}
+
 	hr := scheduler.HandlerReq{
 		Model: data.ModelID,
 		Ctx:   req.Context(),
@@ -705,6 +791,10 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if resp.Err != nil {
 		reportError(resp.Err)
 		return
+	}
+	if h := hint.From(req.Context()); h != nil {
+		h.QueueMs = int(time.Since(dispatchStart).Milliseconds())
+		h.ColdLoad = coldLoad
 	}
 	resp.HandleFunc(w, req)
 }

@@ -24,6 +24,8 @@ type Request struct {
 	Route    Route
 	PeerID   string   // set when Route == RoutePeer
 	Upstream Upstream // Unknown when the layer does not know
+	QueueMs  int      // time spent queued or swapping/cold-loading before upstream proxy
+	ColdLoad bool     // true when target model was not ready at dispatch time
 }
 
 type contextKey struct{}

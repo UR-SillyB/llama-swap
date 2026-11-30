@@ -333,6 +333,8 @@ type runningModel struct {
 	TTL         int    `json:"ttl"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	PID         int    `json:"pid,omitempty"`
+	Inflight    int64  `json:"inflight,omitempty"`
 }
 
 // handleUnload stops every running local process. Peer models are remote and
@@ -346,18 +348,20 @@ func (s *Server) handleUnload(w http.ResponseWriter, r *http.Request) {
 // handleRunning lists local processes that are not stopped, joining each model
 // ID against its config for the cmd/proxy/ttl/name/description metadata.
 func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request) {
-	states := s.local.RunningModels()
-	list := make([]runningModel, 0, len(states))
-	for id, state := range states {
+	statuses := s.local.RunningStatus()
+	list := make([]runningModel, 0, len(statuses))
+	for id, st := range statuses {
 		mc := s.cfg.Models[id]
 		list = append(list, runningModel{
 			Model:       id,
-			State:       string(state),
+			State:       string(st.State),
 			Cmd:         mc.Cmd,
 			Proxy:       mc.Proxy,
 			TTL:         mc.UnloadAfter,
 			Name:        mc.Name,
 			Description: mc.Description,
+			PID:         st.PID,
+			Inflight:    st.Inflight,
 		})
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Model < list[j].Model })

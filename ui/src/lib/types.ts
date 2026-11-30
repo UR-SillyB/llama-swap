@@ -52,6 +52,18 @@ export interface Model {
   targets?: string[];
   spillover?: number;
   noEvict?: boolean;
+  // Governance and runtime telemetry
+  port?: number;
+  pinned?: boolean;
+  ttl?: number;
+  idle_ms?: number;
+  cold_loads?: number;
+  last_load_ms?: number;
+  crashes_10m?: number;
+  breaker_until?: string;
+  start_error?: string;
+  last_tps?: number;
+  last_prompt_tps?: number;
 }
 
 export interface Profile {
@@ -86,6 +98,9 @@ export interface ActivityLogEntry {
   resp_status_code: number;
   tokens: TokenMetrics;
   duration_ms: number;
+  ttft_ms?: number;
+  queue_ms?: number;
+  cold_load?: boolean;
   capture_id?: string;
   has_capture: boolean;
   error_msg?: string;
@@ -204,7 +219,7 @@ export interface PerformanceResponse {
 }
 
 export interface APIEventEnvelope {
-  type: "modelStatus" | "logData" | "activity" | "inflight" | "uiConfig" | "profileChanged" | "pauseChanged" | "perfsys" | "perfgpu";
+  type: "modelStatus" | "logData" | "activity" | "inflight" | "uiConfig" | "profileChanged" | "pauseChanged" | "perfsys" | "perfgpu" | "opsEvent";
   data: string;
 }
 
@@ -220,11 +235,263 @@ export interface HistogramData {
 
 export interface ActivityStatsData {
   total_requests: number;
+  success_requests?: number;
+  error_requests?: number;
   total_input_tokens: number;
   total_output_tokens: number;
   total_cache_tokens: number;
+  avg_prompt_per_second?: number;
+  avg_tokens_per_second?: number;
+  avg_ttft_ms?: number;
+  avg_duration_ms?: number;
   prompt_histogram: HistogramData | null;
   gen_histogram: HistogramData | null;
+  ttft_histogram?: HistogramData | null;
+}
+
+export interface ActivityInspectStatusCount {
+  status_code: number;
+  count: number;
+}
+
+export interface ActivityInspectErrorSummary {
+  error_msg: string;
+  model?: string;
+  count: number;
+  last_seen: string;
+}
+
+export interface ActivityInspectModelSummary {
+  model: string;
+  requests: number;
+  success_count: number;
+  error_count: number;
+  error_rate_percent: number;
+  avg_duration_ms: number;
+  p95_duration_ms: number;
+  avg_ttft_ms: number;
+  p95_ttft_ms: number;
+  avg_tokens_per_second: number;
+  p50_tokens_per_second: number;
+  avg_prompt_per_second: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+}
+
+export interface ActivityInspectReport {
+  analyzed_at: string;
+  total_requests: number;
+  success_requests: number;
+  error_requests: number;
+  error_rate_percent: number;
+  slow_requests: number;
+  slow_duration_ms: number;
+  slow_tps: number;
+  status_breakdown: ActivityInspectStatusCount[];
+  top_errors: ActivityInspectErrorSummary[];
+  model_summaries: ActivityInspectModelSummary[];
+  failed_samples: ActivityLogEntry[];
+  slow_samples: ActivityLogEntry[];
+}
+
+export interface MachineBenchmark {
+  completed_at: string;
+  duration_ms: number;
+  hardware: HardwareSnapshot;
+  cpu: {
+    threads: number;
+    duration_ms: number;
+    gflops_estimate: number;
+    operations: number;
+  };
+  memory: {
+    buffer_bytes: number;
+    duration_ms: number;
+    bandwidth_mb_s: number;
+    bandwidth_gb_s: number;
+  };
+  disk: {
+    dir: string;
+    test_bytes: number;
+    write_mb_s: number;
+    read_mb_s: number;
+    free_bytes?: number;
+    total_bytes?: number;
+    error?: string;
+  };
+  inference_capacity: {
+    tier: string;
+    effective_vram_bytes: number;
+    dedicated_vram_bytes: number;
+    unified_memory_bytes: number;
+    system_ram_bytes: number;
+    recommended_max_q4_b: number;
+    recommended_max_q8_b: number;
+    summary: string;
+  };
+}
+
+export interface BenchmarkState {
+  completed: boolean;
+  running: boolean;
+  result?: MachineBenchmark;
+}
+
+export interface EnvironmentResponse {
+  now: number;
+  os: string;
+  arch: string;
+  environment: string;
+  environment_name?: string;
+  perf_enabled: boolean;
+  server: {
+    pid: number;
+    version: string;
+    uptime_ms: number;
+    go_version: string;
+    goroutines: number;
+    go_alloc_bytes: number;
+    process_rss_bytes?: number;
+    process_cpu_percent?: number;
+    paused: boolean;
+    draining: boolean;
+    inflight_count: number;
+  };
+  host: {
+    cpu_util_percent?: number;
+    cpu_cores?: number;
+    mem_total_bytes?: number;
+    mem_used_bytes?: number;
+    mem_available_bytes?: number;
+    mem_used_percent?: number;
+    swap_total_bytes?: number;
+    swap_used_bytes?: number;
+    mem_commit_used_bytes?: number;
+    mem_commit_limit_bytes?: number;
+    mem_commit_percent?: number;
+    load_1m?: number;
+    load_5m?: number;
+    load_15m?: number;
+    temp_celsius?: number;
+  };
+  disks: Array<{
+    mount: string;
+    total_bytes: number;
+    used_bytes: number;
+    free_bytes: number;
+    used_percent: number;
+  }>;
+  gpus?: Array<{
+    id: string;
+    index: number;
+    name: string;
+    source?: string;
+    util_percent?: number;
+    mem_used_bytes?: number;
+    mem_total_bytes?: number;
+    temp_celsius?: number;
+    mem_temp_celsius?: number;
+    fan_percent?: number;
+    power_watts?: number;
+    clock_sm_mhz?: number;
+    clock_mem_mhz?: number;
+    throttled?: boolean;
+    throttle_reason?: string;
+    pstate?: string;
+  }>;
+  gpu_procs?: Array<{
+    gpu_uuid: string;
+    pid: number;
+    name: string;
+    used_mib: number;
+  }>;
+  models: Array<{
+    model: string;
+    state: string;
+    pid?: number;
+    uptime_ms?: number;
+    inflight: number;
+    rss_bytes?: number;
+    cpu_percent?: number;
+  }>;
+}
+
+export interface AlertRuleStatus {
+  name: string;
+  metric: string;
+  op: string;
+  threshold: number;
+  for_seconds: number;
+  severity: string;
+  active: boolean;
+  value?: number;
+  firing_since?: string;
+  message: string;
+}
+
+export interface AlertsResponse {
+  enabled: boolean;
+  os: string;
+  active_count: number;
+  err_rate_5m: number;
+  rules: AlertRuleStatus[];
+}
+
+export interface OpsEvent {
+  id: number;
+  timestamp: string;
+  os: string;
+  event_type: string;
+  model?: string;
+  detail?: string;
+  severity: string;
+}
+
+export interface PerfSeriesPoint {
+  timestamp: string;
+  os: string;
+  host?: string;
+  device_id: string;
+  metric: string;
+  value: number;
+  min: number;
+  max: number;
+  count: number;
+}
+
+export interface PerfSeriesResponse {
+  metric: string;
+  hours: number;
+  os: string;
+  device: string;
+  oses: string[];
+  current_os: string;
+  series: PerfSeriesPoint[];
+  persisted: boolean;
+  retention_h: number;
+}
+
+export interface DoctorCheck {
+  id: string;
+  name: string;
+  status: "pass" | "warn" | "fail" | "info";
+  detail: string;
+  value?: string;
+  recommendation?: string;
+}
+
+export interface DoctorReport {
+  timestamp: string;
+  os: string;
+  arch: string;
+  hostname: string;
+  checks: DoctorCheck[];
+  summary: {
+    pass: number;
+    warn: number;
+    fail: number;
+    info: number;
+  };
 }
 
 export interface VersionInfo {

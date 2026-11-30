@@ -91,3 +91,13 @@ type LocalRouter interface {
 	// that needed one get that error.
 	SetStartGate(gate func() error)
 }
+
+// ModelGovernanceRouter is optionally implemented by LocalRouters that support
+// runtime model pinning and crash circuit-breaker reset.
+type ModelGovernanceRouter interface {
+	AllStatus() map[string]process.Status
+	SetPinned(modelID string, pinned bool) error
+	IsPinned(modelID string) bool
+	PinnedModels() map[string]bool
+	ResetModel(modelID string) error
+}

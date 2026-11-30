@@ -81,6 +81,8 @@ func (n *NvidiaSmi) Stream(ctx context.Context, every time.Duration, emit func([
 	// that GPU, and every GPU read recently is emitted, because a report
 	// replaces the monitor's previous one.
 	gpus := newNvidiaGPUs(time.Duration(loop) * time.Second)
+	var lastExtrasAt time.Time
+	extrasByIndex := make(map[int]NvidiaGPUExtras)
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -95,6 +97,30 @@ func (n *NvidiaSmi) Stream(ctx context.Context, every time.Duration, emit func([
 		index, metrics, ok := ParseNvidiaSmiLine(line, busIDs)
 		if !ok {
 			continue
+		}
+		if len(metrics) > 0 {
+			if time.Since(lastExtrasAt) >= 10*time.Second {
+				qctx, qcancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+				if ex, err := QueryNvidiaExtras(qctx, bin); err == nil {
+					extrasByIndex = ex
+				}
+				qcancel()
+				lastExtrasAt = time.Now()
+			}
+			if ex, hasEx := extrasByIndex[index]; hasEx {
+				dev := metrics[0].Device()
+				if ex.ClockSM > 0 {
+					metrics = append(metrics, perf.NewMetric(perf.MetricGPUClockSM, dev, ex.ClockSM, perf.UnitMHz))
+				}
+				if ex.ClockMem > 0 {
+					metrics = append(metrics, perf.NewMetric(perf.MetricGPUClockMem, dev, ex.ClockMem, perf.UnitMHz))
+				}
+				throt := 0.0
+				if ex.IsThrottled {
+					throt = 1.0
+				}
+				metrics = append(metrics, perf.NewMetric(perf.MetricGPUThrottle, dev, throt, perf.UnitNone))
+			}
 		}
 		emit(gpus.update(index, metrics, time.Now()))
 	}
@@ -236,4 +262,165 @@ func (g *nvidiaGPUs) update(index int, metrics []perf.Metric, now time.Time) []p
 		out = append(out, g.gpus[i].metrics...)
 	}
 	return out
+}
+
+// NvidiaGPUExtras carries auxiliary telemetry not included in the compact
+// --loop query (clocks, performance state, and active throttling flags).
+type NvidiaGPUExtras struct {
+	Index           int     `json:"index"`
+	UUID            string  `json:"uuid"`
+	ClockSM         float64 `json:"clock_sm_mhz,omitempty"`
+	ClockMem        float64 `json:"clock_mem_mhz,omitempty"`
+	ClockSMMax      float64 `json:"clock_sm_max_mhz,omitempty"`
+	ClockMemMax     float64 `json:"clock_mem_max_mhz,omitempty"`
+	PState          string  `json:"pstate,omitempty"`
+	ThrottleReasons string  `json:"throttle_reasons,omitempty"`
+	IsThrottled     bool    `json:"throttled"`
+}
+
+// NvidiaComputeProc reports one running CUDA/compute process reported by
+// nvidia-smi --query-compute-apps.
+type NvidiaComputeProc struct {
+	UUID    string  `json:"gpu_uuid"`
+	PID     int     `json:"pid"`
+	Name    string  `json:"name"`
+	UsedMiB float64 `json:"used_mib"`
+}
+
+// ParseNvidiaExtrasCSV parses CSV output from:
+// nvidia-smi --query-gpu=index,uuid,clocks.sm,clocks.mem,clocks.max.sm,clocks.max.mem,pstate,clocks_throttle_reasons.active --format=csv,noheader,nounits
+func ParseNvidiaExtrasCSV(out string) map[int]NvidiaGPUExtras {
+	res := make(map[int]NvidiaGPUExtras)
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, ",")
+		if len(fields) < 8 {
+			continue
+		}
+		for i := range fields {
+			fields[i] = strings.TrimSpace(fields[i])
+		}
+		idx, err := strconv.Atoi(fields[0])
+		if err != nil {
+			continue
+		}
+		ex := NvidiaGPUExtras{
+			Index:  idx,
+			UUID:   fields[1],
+			PState: fields[6],
+		}
+		if perf.IsNotAvailable(ex.PState) {
+			ex.PState = ""
+		}
+		if v, ok := perf.ParseFloat(fields[2]); ok {
+			ex.ClockSM = v
+		}
+		if v, ok := perf.ParseFloat(fields[3]); ok {
+			ex.ClockMem = v
+		}
+		if v, ok := perf.ParseFloat(fields[4]); ok {
+			ex.ClockSMMax = v
+		}
+		if v, ok := perf.ParseFloat(fields[5]); ok {
+			ex.ClockMemMax = v
+		}
+		rawThrottle := strings.Join(fields[7:], ",")
+		if !perf.IsNotAvailable(rawThrottle) && rawThrottle != "" && rawThrottle != "0x0000000000000000" && !strings.EqualFold(rawThrottle, "None") {
+			ex.ThrottleReasons = rawThrottle
+			// Ignore pure GpuIdle (0x0000000000000001) or ApplicationsClocksSetting (0x0000000000000002)
+			// and flag real thermal/power/SW/HW slowdowns.
+			ex.IsThrottled = isRealNvidiaThrottle(rawThrottle)
+		}
+		res[idx] = ex
+	}
+	return res
+}
+
+func isRealNvidiaThrottle(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if strings.HasPrefix(s, "0x") {
+		v, err := strconv.ParseUint(strings.TrimPrefix(s, "0x"), 16, 64)
+		if err != nil {
+			return false
+		}
+		// Bits 0 (GpuIdle=1) and 1 (ApplicationsClocksSetting=2) are benign.
+		const realMask uint64 = ^uint64(0x3)
+		return (v & realMask) != 0
+	}
+	return strings.Contains(s, "thermal") || strings.Contains(s, "power") || strings.Contains(s, "hw_slowdown")
+}
+
+// ParseNvidiaComputeAppsCSV parses CSV output from:
+// nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory --format=csv,noheader,nounits
+func ParseNvidiaComputeAppsCSV(out string) []NvidiaComputeProc {
+	procs := []NvidiaComputeProc{}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Split(line, ",")
+		if len(fields) < 4 {
+			continue
+		}
+		uuid := strings.TrimSpace(fields[0])
+		pid, err := strconv.Atoi(strings.TrimSpace(fields[1]))
+		if err != nil || pid <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(fields[2])
+		usedMiB, ok := perf.ParseFloat(strings.TrimSpace(fields[3]))
+		if !ok {
+			usedMiB = 0
+		}
+		procs = append(procs, NvidiaComputeProc{
+			UUID:    uuid,
+			PID:     pid,
+			Name:    name,
+			UsedMiB: usedMiB,
+		})
+	}
+	return procs
+}
+
+// QueryNvidiaExtras runs nvidia-smi once to fetch SM/memory clocks, pstate, and
+// active throttle reasons per GPU index.
+func QueryNvidiaExtras(ctx context.Context, path string) (map[int]NvidiaGPUExtras, error) {
+	if path == "" {
+		path = "nvidia-smi"
+	}
+	bin, err := exec.LookPath(path)
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.CommandContext(ctx, bin,
+		"--query-gpu=index,uuid,clocks.sm,clocks.mem,clocks.max.sm,clocks.max.mem,pstate,clocks_throttle_reasons.active",
+		"--format=csv,noheader,nounits",
+	).Output()
+	if err != nil {
+		return nil, fmt.Errorf("nvidia-smi extras: %w", err)
+	}
+	return ParseNvidiaExtrasCSV(string(out)), nil
+}
+
+// QueryNvidiaComputeApps returns running CUDA/compute processes on NVIDIA GPUs.
+func QueryNvidiaComputeApps(ctx context.Context, path string) ([]NvidiaComputeProc, error) {
+	if path == "" {
+		path = "nvidia-smi"
+	}
+	bin, err := exec.LookPath(path)
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.CommandContext(ctx, bin,
+		"--query-compute-apps=gpu_uuid,pid,process_name,used_gpu_memory",
+		"--format=csv,noheader,nounits",
+	).Output()
+	if err != nil {
+		return nil, fmt.Errorf("nvidia-smi compute apps: %w", err)
+	}
+	return ParseNvidiaComputeAppsCSV(string(out)), nil
 }

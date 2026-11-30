@@ -76,6 +76,94 @@ type PerformanceConfig struct {
 	// monitors report the same metric for the same device the later one in
 	// the list wins.
 	Monitors []MonitorConfig `yaml:"monitors"`
+
+	// Retention configures SQLite persistence and downsampling for performance
+	// samples so 24h / 7d historical charts survive restarts.
+	Retention PerformanceRetentionConfig `yaml:"retention"`
+}
+
+// PerformanceRetentionConfig controls SQLite retention of performance samples.
+type PerformanceRetentionConfig struct {
+	Persist    *bool `yaml:"persist"`
+	RawHours   int   `yaml:"rawHours"`
+	MinuteDays int   `yaml:"minuteDays"`
+	HourDays   int   `yaml:"hourDays"`
+}
+
+// PersistEnabled reports whether performance samples should be persisted to
+// the SQLite store (defaults to true when performance monitoring is enabled).
+func (r PerformanceRetentionConfig) PersistEnabled() bool {
+	if r.Persist != nil {
+		return *r.Persist
+	}
+	return true
+}
+
+func (r PerformanceRetentionConfig) EffectiveRawHours() int {
+	if r.RawHours > 0 {
+		return r.RawHours
+	}
+	return 48
+}
+
+func (r PerformanceRetentionConfig) EffectiveMinuteDays() int {
+	if r.MinuteDays > 0 {
+		return r.MinuteDays
+	}
+	return 30
+}
+
+func (r PerformanceRetentionConfig) EffectiveHourDays() int {
+	if r.HourDays > 0 {
+		return r.HourDays
+	}
+	return 365
+}
+
+// AlertsConfig configures threshold-based alerting over monitor and request
+// metrics.
+type AlertsConfig struct {
+	WebhookURL string            `yaml:"webhookUrl"`
+	Rules      []AlertRuleConfig `yaml:"rules"`
+}
+
+// AlertRuleConfig defines one threshold rule evaluated periodically.
+type AlertRuleConfig struct {
+	Name       string  `yaml:"name"`
+	Metric     string  `yaml:"metric"`
+	Op         string  `yaml:"op"`
+	Value      float64 `yaml:"value"`
+	ForSeconds int     `yaml:"forSeconds"`
+}
+
+// GPUYieldConfig automatically unloads unpinned idle models when external
+// processes occupy more than OtherVRAMMiB GPU memory for HoldSeconds.
+type GPUYieldConfig struct {
+	Enabled              bool    `yaml:"enabled"`
+	OtherVRAMMiB         float64 `yaml:"otherVramMiB"`
+	HoldSeconds          int     `yaml:"holdSeconds"`
+	SweepIntervalSeconds int     `yaml:"sweepIntervalSeconds"`
+}
+
+func (g GPUYieldConfig) EffectiveOtherVRAMMiB() float64 {
+	if g.OtherVRAMMiB > 0 {
+		return g.OtherVRAMMiB
+	}
+	return 2048
+}
+
+func (g GPUYieldConfig) EffectiveHoldSeconds() int {
+	if g.HoldSeconds > 0 {
+		return g.HoldSeconds
+	}
+	return 30
+}
+
+func (g GPUYieldConfig) EffectiveSweepInterval() time.Duration {
+	if g.SweepIntervalSeconds > 0 {
+		return time.Duration(g.SweepIntervalSeconds) * time.Second
+	}
+	return 30 * time.Second
 }
 
 // MonitorConfig is one entry of performance.monitors: the monitor to `use`
@@ -299,6 +387,50 @@ func (p *PerformanceConfig) Validate() error {
 		if every := m.Settings.Common().Every; every != 0 && every < MinPerformanceEvery {
 			return fmt.Errorf("monitors[%d]: %s every must be at least %s, got %v", i, m.Use, MinPerformanceEvery, every)
 		}
+	}
+	if p.Retention.RawHours < 0 {
+		return fmt.Errorf("retention.rawHours must be >= 0")
+	}
+	if p.Retention.MinuteDays < 0 {
+		return fmt.Errorf("retention.minuteDays must be >= 0")
+	}
+	if p.Retention.HourDays < 0 {
+		return fmt.Errorf("retention.hourDays must be >= 0")
+	}
+	return nil
+}
+
+// Validate checks AlertsConfig rule definitions.
+func (a *AlertsConfig) Validate() error {
+	for i, r := range a.Rules {
+		if strings.TrimSpace(r.Name) == "" {
+			return fmt.Errorf("alerts.rules[%d]: name is required", i)
+		}
+		if strings.TrimSpace(r.Metric) == "" {
+			return fmt.Errorf("alerts.rules[%d]: metric is required", i)
+		}
+		switch strings.TrimSpace(r.Op) {
+		case ">", "<", ">=", "<=":
+		default:
+			return fmt.Errorf("alerts.rules[%d]: op must be one of >, <, >=, <=; got %q", i, r.Op)
+		}
+		if r.ForSeconds < 0 {
+			return fmt.Errorf("alerts.rules[%d]: forSeconds must be >= 0", i)
+		}
+	}
+	return nil
+}
+
+// Validate checks GPUYieldConfig values.
+func (g *GPUYieldConfig) Validate() error {
+	if g.OtherVRAMMiB < 0 {
+		return fmt.Errorf("gpuYield.otherVramMiB must be >= 0")
+	}
+	if g.HoldSeconds < 0 {
+		return fmt.Errorf("gpuYield.holdSeconds must be >= 0")
+	}
+	if g.SweepIntervalSeconds < 0 {
+		return fmt.Errorf("gpuYield.sweepIntervalSeconds must be >= 0")
 	}
 	return nil
 }

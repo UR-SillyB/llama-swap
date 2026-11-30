@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,11 +11,9 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/mostlygeek/llama-swap/docs"
@@ -123,13 +122,120 @@ func runValidate(configPath, configDir string, out io.Writer) int {
 	return 0
 }
 
+func runDetectHardware(asJSON bool, out io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	snap, err := hw.Detect(ctx, version)
+	if err != nil {
+		fmt.Fprintf(out, "hardware detection failed: %v\n", err)
+		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(snap)
+		return 0
+	}
+	fmt.Fprintf(out, "OS: %s (%s)\n", snap.OperatingSystem.Family, snap.Architecture.Name)
+	fmt.Fprintf(out, "Environment: %s\n", snap.Environment.Kind)
+	if snap.CPU.Model != nil {
+		fmt.Fprintf(out, "CPU: %s\n", *snap.CPU.Model)
+	}
+	fmt.Fprintf(out, "System Memory: %.2f GiB\n", float64(snap.Memory.CapacityBytes)/(1024*1024*1024))
+	fmt.Fprintf(out, "Accelerators: %d\n", len(snap.Accelerators))
+	for _, acc := range snap.Accelerators {
+		name := acc.Kind
+		if acc.Model != nil {
+			name = *acc.Model
+		}
+		var vram float64
+		if acc.Memory.CapacityBytes != nil {
+			vram = float64(*acc.Memory.CapacityBytes) / (1024 * 1024 * 1024)
+		}
+		fmt.Fprintf(out, "  [%d] %s (%.2f GiB %s)\n", acc.Index, name, vram, acc.Memory.Kind)
+	}
+	return 0
+}
+
+func runMachineBenchmark(asJSON bool, out io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	res, err := hw.RunBenchmark(ctx, hw.BenchmarkOptions{DetectorVersion: version})
+	if err != nil {
+		fmt.Fprintf(out, "machine benchmark failed: %v\n", err)
+		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+		return 0
+	}
+	fmt.Fprintf(out, "Machine Benchmark (%dms)\n", res.DurationMs)
+	fmt.Fprintf(out, "  CPU: %d threads, %.2f GFLOPS est\n", res.CPU.Threads, res.CPU.GFLOPSEst)
+	fmt.Fprintf(out, "  Memory Bandwidth: %.1f MB/s (%.2f GB/s)\n", res.Memory.BandwidthMBps, res.Memory.BandwidthGBps)
+	if res.Disk.Error != "" {
+		fmt.Fprintf(out, "  Disk (%s): error: %s\n", res.Disk.Dir, res.Disk.Error)
+	} else {
+		fmt.Fprintf(out, "  Disk (%s): write %.1f MB/s, read %.1f MB/s\n", res.Disk.Dir, res.Disk.WriteMBps, res.Disk.ReadMBps)
+	}
+	fmt.Fprintf(out, "  Inference Tier: %s | Max Q4: ~%.1fB | Max Q8: ~%.1fB\n",
+		res.InferenceCapacity.Tier, res.InferenceCapacity.RecommendedMaxQ4B, res.InferenceCapacity.RecommendedMaxQ8B)
+	fmt.Fprintf(out, "  Summary: %s\n", res.InferenceCapacity.Summary)
+	return 0
+}
+
+func runDoctorCommand(listenAddr string, asJSON bool, out io.Writer) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	report := hw.RunDoctor(ctx, hw.DoctorOptions{ListenAddr: listenAddr})
+	if asJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(report)
+		if report.Summary.Fail > 0 {
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintf(out, "System Doctor (%s/%s, host=%s)\n", report.OS, report.Arch, report.Hostname)
+	for _, c := range report.Checks {
+		tag := strings.ToUpper(string(c.Status))
+		if c.Value != "" {
+			fmt.Fprintf(out, "  [%s] %s (%s): %s\n", tag, c.Name, c.Value, c.Detail)
+		} else {
+			fmt.Fprintf(out, "  [%s] %s: %s\n", tag, c.Name, c.Detail)
+		}
+		if c.Recommendation != "" {
+			fmt.Fprintf(out, "         fix: %s\n", c.Recommendation)
+		}
+	}
+	fmt.Fprintf(out, "Summary: %d pass, %d warn, %d fail, %d info\n",
+		report.Summary.Pass, report.Summary.Warn, report.Summary.Fail, report.Summary.Info)
+	if report.Summary.Fail > 0 {
+		return 1
+	}
+	return 0
+}
+
 func main() {
+	handleInternalControlFlag()
+
 	flagConfig := flag.String("config", "", "path to config file")
 	flagConfigDir := flag.String("config-dir", "", "directory of *.yml/*.yaml config files (additive to -config)")
 	flagListen := flag.String("listen", "", "listen address (default :8080 or :8443 for TLS)")
 	flagCertFile := flag.String("tls-cert-file", "", "TLS certificate file")
 	flagKeyFile := flag.String("tls-key-file", "", "TLS key file")
 	flagListenTailcat := flag.String("listen-tailcat", "", "path to Tailcat server PrivateKey JSON file")
+	flagPIDFile := flag.String("pid-file", "", "path to PID file (also enables cross-platform -signal control)")
+	flagSignal := flag.String("signal", "", "send lifecycle command to running instance: stop, reload, status")
+	flagDetectHW := flag.Bool("detect-hardware", false, "detect host hardware and environment and exit")
+	flagBenchmark := flag.Bool("benchmark", false, "run machine performance benchmark and exit")
+	flagDoctor := flag.Bool("doctor", false, "run cross-platform system readiness checks and exit")
+	flagJSON := flag.Bool("json", false, "output JSON for -detect-hardware, -benchmark, or -doctor")
 	flagVersion := flag.Bool("version", false, "show version and exit")
 	flagWatchConfig := flag.Bool("watch-config", false, "reload config on file change")
 	flagValidate := flag.Bool("validate", false, "validate the config file and exit (without starting the server)")
@@ -138,6 +244,22 @@ func main() {
 	if *flagVersion {
 		fmt.Printf("version: %s (%s), built at %s\n", version, commit, date)
 		os.Exit(0)
+	}
+
+	if *flagDetectHW {
+		os.Exit(runDetectHardware(*flagJSON, os.Stdout))
+	}
+
+	if *flagBenchmark {
+		os.Exit(runMachineBenchmark(*flagJSON, os.Stdout))
+	}
+
+	if *flagDoctor {
+		os.Exit(runDoctorCommand(*flagListen, *flagJSON, os.Stdout))
+	}
+
+	if *flagSignal != "" {
+		os.Exit(runSignalCommand(*flagPIDFile, *flagSignal, os.Stdout))
 	}
 
 	if *flagConfig == "" && *flagConfigDir == "" {
@@ -332,11 +454,29 @@ func main() {
 	var reloading bool
 	var reloadMu sync.Mutex
 
-	reload := func() {
+	var shutdownOnce sync.Once
+	shutdownTrigger := make(chan string, 1)
+	triggerShutdown := func(reason string) {
+		shutdownOnce.Do(func() {
+			shutdownTrigger <- reason
+		})
+	}
+
+	var reloadWithErr func() error
+	lifecycleHooks := server.LifecycleHooks{
+		OnReload: func() error {
+			return reloadWithErr()
+		},
+		OnShutdown: func() {
+			triggerShutdown("API shutdown request")
+		},
+	}
+
+	reloadWithErr = func() error {
 		reloadMu.Lock()
 		if reloading {
 			reloadMu.Unlock()
-			return
+			return fmt.Errorf("configuration reload already in progress")
 		}
 		reloading = true
 		reloadMu.Unlock()
@@ -351,11 +491,11 @@ func main() {
 		newCfg, err := config.LoadConfigSources(*flagConfig, *flagConfigDir)
 		if err != nil {
 			proxyLog.Warnf("failed to reload config: %v", err)
-			return
+			return err
 		}
 		if err := configureTailcatListener(&newCfg, *flagListenTailcat); err != nil {
 			proxyLog.Warnf("failed to reload config: %v", err)
-			return
+			return err
 		}
 
 		newStorePaths := configStorePaths(newCfg)
@@ -371,7 +511,7 @@ func main() {
 			newStore, err = openStore(newStorePaths)
 			if err != nil {
 				proxyLog.Warnf("failed to create new store during reload: %v", err)
-				return
+				return err
 			}
 		}
 
@@ -381,8 +521,9 @@ func main() {
 			if storeChanged {
 				newStore.Close()
 			}
-			return
+			return err
 		}
+		newSrv.SetLifecycleHooks(lifecycleHooks)
 
 		if currentTailcat != nil {
 			newSrv.SetTailcatAddress(currentTailcat.Address())
@@ -418,7 +559,39 @@ func main() {
 		})
 
 		proxyLog.Info("configuration reloaded")
+		return nil
 	}
+	reload := func() {
+		_ = reloadWithErr()
+	}
+
+	initialSrv.SetLifecycleHooks(lifecycleHooks)
+
+	startedAt := time.Now()
+	cleanupControl, err := setupLifecycleControl(
+		*flagPIDFile,
+		func() any {
+			activeMu.RLock()
+			srv := activeSrv
+			activeMu.RUnlock()
+			return map[string]any{
+				"pid":       os.Getpid(),
+				"version":   version,
+				"uptime_ms": time.Since(startedAt).Milliseconds(),
+				"draining":  srv.IsDraining(),
+				"listen":    listenAddr,
+			}
+		},
+		reloadWithErr,
+		func() { triggerShutdown("control endpoint") },
+	)
+	if err != nil {
+		slog.Error("failed to set up PID/control file", "pid-file", *flagPIDFile, "error", err)
+		initialSrv.Shutdown(shutdownTimeout)
+		initialStore.Close()
+		os.Exit(1)
+	}
+	defer cleanupControl()
 
 	watcherCtx, watcherCancel := context.WithCancel(context.Background())
 	defer watcherCancel()
@@ -457,8 +630,8 @@ func main() {
 		}
 	}
 
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	sigChan := make(chan os.Signal, 4)
+	signalNotify(sigChan)
 
 	go func() {
 		var startErr error
@@ -480,75 +653,76 @@ func main() {
 		proxyLog.Infof("llama-swap is reachable by all hosts on the network, use -listen localhost:%s to restrict to loopback only", port)
 	}
 
-	exitChan := make(chan struct{})
-
 	go func() {
-		for {
-			sig := <-sigChan
-			switch sig {
-			case syscall.SIGHUP:
+		for sig := range sigChan {
+			if isSIGHUP(sig) {
 				proxyLog.Info("received SIGHUP, reloading config")
 				go reload()
-			case syscall.SIGINT, syscall.SIGTERM:
-				proxyLog.Infof("received signal %v, shutting down", sig)
-				watcherCancel()
-
-				// Backstop against a stalled shutdown: force the process to
-				// exit once the whole graceful sequence has had its full budget.
-				// On Windows the Job Object reaps upstream processes on exit, so
-				// a forced exit still cleans up rather than orphaning children.
-				go func() {
-					time.Sleep(shutdownTimeout + 5*time.Second)
-					proxyLog.Warnf("graceful shutdown exceeded %v, forcing exit", shutdownTimeout)
-					os.Exit(1)
-				}()
-
-				activeMu.RLock()
-				srv := activeSrv
-				st := activeStore
-				tailcatRuntime := activeTailcat
-				activeMu.RUnlock()
-
-				// Close long-lived SSE streams first so httpServer.Shutdown can
-				// drain without blocking on them for the full timeout.
-				srv.CloseStreams()
-
-				// Both phases share a single deadline so total shutdown is
-				// bounded by shutdownTimeout rather than 2x it.
-				deadline := time.Now().Add(shutdownTimeout)
-				shutdownCtx, cancel := context.WithDeadline(context.Background(), deadline)
-				defer cancel()
-				if err := httpServer.Shutdown(shutdownCtx); err != nil {
-					proxyLog.Warnf("http server shutdown error: %v", err)
-				}
-				if tailcatRuntime != nil {
-					if err := tailcatRuntime.Close(shutdownCtx); err != nil {
-						proxyLog.Warnf("Tailcat server shutdown error: %v", err)
-					}
-				}
-
-				// Clamp the remaining budget to a small positive value: a
-				// non-positive timeout makes the router fall back to its own
-				// healthCheckTimeout, which would defeat the shared deadline.
-				remaining := time.Until(deadline)
-				if remaining <= 0 {
-					remaining = time.Millisecond
-				}
-				if err := srv.Shutdown(remaining); err != nil {
-					proxyLog.Warnf("router shutdown error: %v", err)
-				}
-
-				perfMon.Stop()
-				if err := st.Close(); err != nil {
-					proxyLog.Warnf("store shutdown error: %v", err)
-				}
-
-				close(exitChan)
-				return
+				continue
 			}
+			triggerShutdown(fmt.Sprintf("signal %v", sig))
+			return
 		}
 	}()
 
-	<-exitChan
+	reason := <-shutdownTrigger
+	proxyLog.Infof("received %s, shutting down gracefully", reason)
+	watcherCancel()
+
+	// Backstop against a stalled shutdown: force the process to
+	// exit once the whole graceful sequence has had its full budget.
+	// On Windows the Job Object reaps upstream processes on exit, so
+	// a forced exit still cleans up rather than orphaning children.
+	go func() {
+		time.Sleep(shutdownTimeout + 5*time.Second)
+		proxyLog.Warnf("graceful shutdown exceeded %v, forcing exit", shutdownTimeout)
+		cleanupControl()
+		os.Exit(1)
+	}()
+
+	activeMu.RLock()
+	srv := activeSrv
+	st := activeStore
+	tailcatRuntime := activeTailcat
+	activeMu.RUnlock()
+
+	// Mark server draining so /health and /ready immediately return 503 to
+	// load balancers before draining active HTTP requests.
+	srv.BeginShutdown()
+
+	// Close long-lived SSE streams first so httpServer.Shutdown can
+	// drain without blocking on them for the full timeout.
+	srv.CloseStreams()
+
+	// Both phases share a single deadline so total shutdown is
+	// bounded by shutdownTimeout rather than 2x it.
+	deadline := time.Now().Add(shutdownTimeout)
+	shutdownCtx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	if err := httpServer.Shutdown(shutdownCtx); err != nil {
+		proxyLog.Warnf("http server shutdown error: %v", err)
+	}
+	if tailcatRuntime != nil {
+		if err := tailcatRuntime.Close(shutdownCtx); err != nil {
+			proxyLog.Warnf("Tailcat server shutdown error: %v", err)
+		}
+	}
+
+	// Clamp the remaining budget to a small positive value: a
+	// non-positive timeout makes the router fall back to its own
+	// healthCheckTimeout, which would defeat the shared deadline.
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		remaining = time.Millisecond
+	}
+	if err := srv.Shutdown(remaining); err != nil {
+		proxyLog.Warnf("router shutdown error: %v", err)
+	}
+
+	perfMon.Stop()
+	if err := st.Close(); err != nil {
+		proxyLog.Warnf("store shutdown error: %v", err)
+	}
+
 	proxyLog.Info("shutdown complete")
 }

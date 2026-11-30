@@ -19,6 +19,12 @@ type Store interface {
 	// Captures returns the repository for request/response captures.
 	Captures() CaptureRepository
 
+	// PerfHistory returns the repository for persisted performance series.
+	PerfHistory() PerfHistoryRepository
+
+	// OpsEvents returns the repository for operational lifecycle events.
+	OpsEvents() OpsEventRepository
+
 	// IsInMemory reports whether the activity database is not persisted to
 	// disk. In-memory stores are bounded by pruning rather than by disk.
 	IsInMemory() bool
@@ -40,6 +46,13 @@ type ActivityRepository interface {
 
 	// Stats aggregates totals and speed histograms over the matching entries.
 	Stats(ctx context.Context, query ActivityStatsQuery) (ActivityStats, error)
+
+	// Inspect evaluates historical requests for errors, slow responses,
+	// per-model latency/speed breakdowns, and anomaly summaries.
+	Inspect(ctx context.Context, query ActivityInspectQuery) (ActivityInspectReport, error)
+
+	// Delete removes activity rows matching filter and returns the deleted count.
+	Delete(ctx context.Context, filter ActivityFilter) (int64, error)
 
 	// Prune deletes all but the newest maxRows entries. A maxRows of zero or
 	// less is a no-op.

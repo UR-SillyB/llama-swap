@@ -10,7 +10,9 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -135,6 +137,17 @@ type ProcessCommand struct {
 	// It is initialized when the process becomes Ready and updated after ServeHTTP completes.
 	lastUse  atomic.Int64
 	inflight atomic.Int64 // current in-flight ServeHTTP calls
+	pid      atomic.Int64 // OS PID of the active upstream process, 0 when stopped
+	pinned   atomic.Bool  // true when pinned against TTL / gpu_yield auto-unload
+	port     int          // local TCP port parsed from config.Proxy
+
+	statsMu            sync.Mutex
+	coldLoads          int
+	lastLoadDurationMs int64
+	crashes            []time.Time
+	consecCrashes      int
+	breakerUntil       time.Time
+	lastStartError     string
 
 	// detected is what capcompat.Detect found when the process last became
 	// ready. Cleared at the start of each doStart; nil until detection
@@ -151,12 +164,21 @@ func New(
 	processLogger *logmon.Monitor,
 	proxyLogger *logmon.Monitor,
 ) (*ProcessCommand, error) {
+	port := 0
+	if conf.Proxy != "" {
+		if u, err := url.Parse(conf.Proxy); err == nil {
+			if pNum, err := strconv.Atoi(u.Port()); err == nil {
+				port = pNum
+			}
+		}
+	}
 	p := &ProcessCommand{
 		id:            id,
 		config:        conf,
 		parentCtx:     parentCtx,
 		processLogger: processLogger,
 		proxyLogger:   proxyLogger,
+		port:          port,
 
 		startCh:     make(chan startReq),
 		stopCh:      make(chan stopReq),
@@ -208,16 +230,23 @@ func (p *ProcessCommand) run() {
 		}
 	}
 	var (
-		cmd          *exec.Cmd
-		cmdDone      <-chan struct{}
-		cmdCancel    context.CancelFunc
-		readyWaiters []waitReadyReq
+		cmd           *exec.Cmd
+		cmdDone       <-chan struct{}
+		cmdCancel     context.CancelFunc
+		restartCancel context.CancelFunc
+		readyWaiters  []waitReadyReq
 		// runResp parks the in-flight Run caller's response channel. The
 		// interface contract is that Run blocks until the process is
 		// terminated, so we hold this until Stop, parentCtx, or an
 		// upstream exit unblocks it via respondRun.
 		runResp chan<- error
 	)
+	cancelRestart := func() {
+		if restartCancel != nil {
+			restartCancel()
+			restartCancel = nil
+		}
+	}
 
 	// notifyWaiters wakes every blocked WaitReady caller with the given result.
 	// It must be called on every transition into a state that resolves the
@@ -251,6 +280,7 @@ func (p *ProcessCommand) run() {
 			// Mark shutdown before killProcess so concurrent State() readers
 			// stop treating this process as ready while the (possibly slow)
 			// teardown is in progress.
+			cancelRestart()
 			setState(StateShutdown)
 			if cmd != nil {
 				p.handler.Store(nil)
@@ -274,9 +304,17 @@ func (p *ProcessCommand) run() {
 			cmd = nil
 			cmdDone = nil
 			cmdCancel = nil
+			p.pid.Store(0)
 			p.handler.Store(nil)
 			setState(StateStopped)
 			p.proxyLogger.Warnf("<%s> upstream process exited unexpectedly", p.id)
+			_, breakerOpen, delay := p.recordCrash("upstream process exited unexpectedly")
+			if p.config.Restart != nil && p.config.Restart.Enabled && !breakerOpen && delay >= 0 {
+				cancelRestart()
+				var rctx context.Context
+				rctx, restartCancel = context.WithCancel(p.parentCtx)
+				go p.scheduleAutoRestart(rctx, delay)
+			}
 			// Safety net: readyWaiters is normally empty here because
 			// WaitReady is answered immediately while StateReady. Notifying
 			// anyway keeps the invariant that no transition into a settled
@@ -326,8 +364,14 @@ func (p *ProcessCommand) run() {
 				req.respond <- fmt.Errorf("[%s] could not be started in %s state", p.id, state)
 				continue
 			}
+			if err := p.checkBreaker(); err != nil {
+				req.respond <- err
+				continue
+			}
+			cancelRestart()
 			setState(StateStarting)
 
+			startBegan := time.Now()
 			startCtx, cancelStart := context.WithCancel(context.Background())
 			resultCh := make(chan startResult, 1)
 			go func() {
@@ -353,6 +397,7 @@ func (p *ProcessCommand) run() {
 					// lastUse is zero on first start or stale after a restart, so TTL
 					// can unload it on the first one-second ticker tick.
 					p.lastUse.Store(time.Now().UnixNano())
+					p.recordColdLoad(time.Since(startBegan))
 					setState(StateReady)
 					notifyWaiters(nil)
 					if req.block {
@@ -376,7 +421,7 @@ func (p *ProcessCommand) run() {
 								if p.State() != StateReady {
 									return
 								}
-								if p.inflight.Load() != 0 {
+								if p.inflight.Load() != 0 || p.pinned.Load() {
 									continue
 								}
 								if time.Since(time.Unix(0, p.lastUse.Load())) > ttlDuration {
@@ -388,6 +433,7 @@ func (p *ProcessCommand) run() {
 						}()
 					}
 				} else {
+					p.recordCrash(res.err.Error())
 					setState(StateStopped)
 					notifyWaiters(res.err)
 					req.respond <- res.err
@@ -438,13 +484,26 @@ func (p *ProcessCommand) run() {
 
 		// Stop: tear down a running process.
 		case stop := <-p.stopCh:
+			cancelRestart()
 			toreDown := cmd != nil
 			if cmd != nil {
 				setState(StateStopping)
-				p.killProcess(cmd, cmdCancel, cmdDone, stop.timeout)
+				killTimeout := stop.timeout
+				if p.inflight.Load() > 0 && stop.timeout > 0 {
+					drainBudget := min(stop.timeout/2, 5*time.Second)
+					if drainBudget > 0 {
+						p.proxyLogger.Debugf("[%s] draining %d inflight request(s) for up to %v before stop", p.id, p.inflight.Load(), drainBudget)
+						drainStart := time.Now()
+						p.waitInflightDrain(drainBudget, cmdDone)
+						elapsed := time.Since(drainStart)
+						killTimeout = max(stop.timeout-elapsed, 250*time.Millisecond)
+					}
+				}
+				p.killProcess(cmd, cmdCancel, cmdDone, killTimeout)
 				cmd = nil
 				cmdDone = nil
 				cmdCancel = nil
+				p.pid.Store(0)
 				p.handler.Store(nil)
 			}
 			// Stop is a no-op (and not an error) when already Stopped — this
@@ -548,9 +607,13 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		cmdCancel()
 		return startResult{err: fmt.Errorf("failed to start command '%s': %w", strings.Join(args, " "), err)}
 	}
+	if cmd.Process != nil {
+		p.pid.Store(int64(cmd.Process.Pid))
+	}
 
 	go func() {
 		waitErr := cmd.Wait()
+		p.pid.Store(0)
 		switch st := p.State(); {
 		case waitErr == nil:
 			p.proxyLogger.Debugf("<%s> process exited cleanly", p.id)
@@ -780,6 +843,37 @@ func (p *ProcessCommand) ID() string {
 	return p.id
 }
 
+// PID returns the OS process ID of the active upstream process, or 0 if stopped.
+func (p *ProcessCommand) PID() int {
+	return int(p.pid.Load())
+}
+
+// InflightCount returns the number of requests currently in flight for this process.
+func (p *ProcessCommand) InflightCount() int64 {
+	return p.inflight.Load()
+}
+
+// waitInflightDrain waits up to budget for in-flight requests to complete,
+// returning early if the process exits or parentCtx is cancelled.
+func (p *ProcessCommand) waitInflightDrain(budget time.Duration, cmdDone <-chan struct{}) {
+	deadline := time.NewTimer(budget)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+
+	for p.inflight.Load() > 0 {
+		select {
+		case <-cmdDone:
+			return
+		case <-p.parentCtx.Done():
+			return
+		case <-deadline.C:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func (p *ProcessCommand) Run(timeout time.Duration) error {
 	req := startReq{
 		timeout: timeout,
@@ -868,12 +962,168 @@ func (p *ProcessCommand) Status() Status {
 	if loaded := p.status.Load(); loaded != nil {
 		st = *loaded
 	}
+	st.PID = int(p.pid.Load())
+	st.Inflight = p.inflight.Load()
+	st.Port = p.port
+	st.Pinned = p.pinned.Load()
+	if lu := p.lastUse.Load(); lu > 0 {
+		st.LastUsedAt = time.Unix(0, lu)
+	}
 	if st.State == StateReady {
 		if info := p.detected.Load(); info != nil {
 			st.Upstream = info.Upstream
 		}
 	}
+	p.statsMu.Lock()
+	now := time.Now()
+	window := 10 * time.Minute
+	if p.config.Restart != nil && p.config.Restart.WindowSeconds > 0 {
+		window = time.Duration(p.config.Restart.WindowSeconds) * time.Second
+	}
+	st.ColdLoads = p.coldLoads
+	st.LastLoadDurationMs = p.lastLoadDurationMs
+	st.CrashCount10m = countRecentCrashesLocked(p.crashes, now, window)
+	if !p.breakerUntil.IsZero() && now.Before(p.breakerUntil) {
+		st.BreakerUntil = p.breakerUntil
+	}
+	st.LastStartError = p.lastStartError
+	p.statsMu.Unlock()
 	return st
+}
+
+// SetPinned pins or unpins this model against automatic TTL and gpu_yield unloads.
+func (p *ProcessCommand) SetPinned(v bool) {
+	p.pinned.Store(v)
+}
+
+// IsPinned reports whether this model is currently pinned.
+func (p *ProcessCommand) IsPinned() bool {
+	return p.pinned.Load()
+}
+
+// ResetBreaker clears crash history, open circuit-breaker cooldowns, and last start error.
+func (p *ProcessCommand) ResetBreaker() {
+	p.statsMu.Lock()
+	p.crashes = nil
+	p.consecCrashes = 0
+	p.breakerUntil = time.Time{}
+	p.lastStartError = ""
+	p.statsMu.Unlock()
+}
+
+func (p *ProcessCommand) checkBreaker() error {
+	p.statsMu.Lock()
+	defer p.statsMu.Unlock()
+	if !p.breakerUntil.IsZero() {
+		now := time.Now()
+		if now.Before(p.breakerUntil) {
+			return fmt.Errorf("[%s] circuit breaker open until %s (last error: %s)", p.id, p.breakerUntil.Format(time.RFC3339), p.lastStartError)
+		}
+		p.breakerUntil = time.Time{}
+	}
+	return nil
+}
+
+func (p *ProcessCommand) recordColdLoad(d time.Duration) {
+	p.statsMu.Lock()
+	p.coldLoads++
+	p.lastLoadDurationMs = max(1, d.Milliseconds())
+	p.consecCrashes = 0
+	p.lastStartError = ""
+	p.breakerUntil = time.Time{}
+	p.statsMu.Unlock()
+}
+
+func (p *ProcessCommand) recordCrash(reason string) (crashes10m int, breakerOpen bool, backoff time.Duration) {
+	now := time.Now()
+	window := 10 * time.Minute
+	if p.config.Restart != nil && p.config.Restart.WindowSeconds > 0 {
+		window = time.Duration(p.config.Restart.WindowSeconds) * time.Second
+	}
+
+	p.statsMu.Lock()
+	p.lastStartError = reason
+	cutoff := now.Add(-window)
+	kept := p.crashes[:0]
+	for _, ts := range p.crashes {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	p.crashes = append(kept, now)
+	p.consecCrashes++
+	crashes10m = len(p.crashes)
+
+	if p.config.Restart != nil && p.config.Restart.MaxCrashes > 0 && crashes10m >= p.config.Restart.MaxCrashes {
+		cooldownSec := p.config.Restart.CooldownSeconds
+		if cooldownSec <= 0 {
+			cooldownSec = 120
+		}
+		p.breakerUntil = now.Add(time.Duration(cooldownSec) * time.Second)
+		breakerOpen = true
+	}
+
+	var delaySec int
+	if p.config.Restart != nil && len(p.config.Restart.BackoffSeconds) > 0 {
+		idx := min(p.consecCrashes-1, len(p.config.Restart.BackoffSeconds)-1)
+		delaySec = p.config.Restart.BackoffSeconds[idx]
+	} else {
+		delaySec = 2
+		for i := 1; i < p.consecCrashes && delaySec < 60; i++ {
+			delaySec *= 2
+		}
+		if delaySec > 60 {
+			delaySec = 60
+		}
+	}
+	if delaySec < 0 {
+		delaySec = 0
+	}
+	backoff = time.Duration(delaySec) * time.Second
+	until := p.breakerUntil
+	p.statsMu.Unlock()
+
+	event.Emit(swaputil.ProcessCrashEvent{
+		ProcessName:   p.id,
+		Detail:        reason,
+		CrashCount10m: crashes10m,
+		BreakerOpen:   breakerOpen,
+		BreakerUntil:  until,
+	})
+	return crashes10m, breakerOpen, backoff
+}
+
+func countRecentCrashesLocked(crashes []time.Time, now time.Time, window time.Duration) int {
+	if window <= 0 {
+		window = 10 * time.Minute
+	}
+	cutoff := now.Add(-window)
+	count := 0
+	for _, ts := range crashes {
+		if ts.After(cutoff) {
+			count++
+		}
+	}
+	return count
+}
+
+func (p *ProcessCommand) scheduleAutoRestart(ctx context.Context, delay time.Duration) {
+	select {
+	case <-time.After(delay):
+	case <-ctx.Done():
+		return
+	}
+	if ctx.Err() != nil || p.State() != StateStopped {
+		return
+	}
+	p.proxyLogger.Infof("<%s> auto-restarting crashed upstream after %v backoff", p.id, delay)
+	timeout := 30 * time.Second
+	if p.config.HealthCheckTimeout > 0 {
+		timeout = time.Duration(p.config.HealthCheckTimeout) * time.Second
+	}
+	if err := p.EnsureReady(ctx, timeout); err != nil && ctx.Err() == nil {
+		p.proxyLogger.Warnf("<%s> auto-restart failed: %v", p.id, err)
+	}
 }
 
 // detectTimeout bounds detection for a model whose health check has just

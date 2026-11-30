@@ -1,16 +1,29 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { ActivityLogEntry, ActivityStatsData } from "../lib/types";
-  import { activityRevision, getActivity, getActivityStats, inflightRequestEntries } from "../stores/api";
+  import type { ActivityInspectReport, ActivityLogEntry, ActivityStatsData, AlertsResponse } from "../lib/types";
+  import {
+    activityExportUrl,
+    activityRevision,
+    getActivity,
+    getActivityInspect,
+    getActivityStats,
+    getAlerts,
+    inflightRequestEntries,
+  } from "../stores/api";
   import { connectionState } from "../stores/theme";
   import { persistentStore } from "../stores/persistent";
   import {
     emptyActivityFilters,
+    hasActiveFilters,
     normalizeActivityFilters,
     type ActivityFilters,
   } from "../lib/activityFilters";
+  import { formatDuration } from "../lib/format";
   import ActivityStats from "../components/ActivityStats.svelte";
   import ActivityTable from "../components/ActivityTable.svelte";
+  import * as Card from "$lib/components/ui/card/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import { AlertTriangle, ChevronDown, ChevronUp, Download, Gauge } from "@lucide/svelte";
 
   const storedPageSize = persistentStore<number>("activity-page-size", 25);
   const storedFilters = persistentStore<ActivityFilters>(
@@ -20,6 +33,9 @@
 
   let rows = $state<ActivityLogEntry[]>([]);
   let stats = $state<ActivityStatsData | null>(null);
+  let inspect = $state<ActivityInspectReport | null>(null);
+  let alertsState = $state<AlertsResponse | null>(null);
+  let inspectOpen = $state(false);
   let page = $state(1);
   let limit = $state($storedPageSize);
   let sort = $state("id");
@@ -40,17 +56,21 @@
     lastRefresh = Date.now();
     const id = ++requestID;
     try {
-      const [activity, activityStats] = await Promise.all([
+      const [activity, activityStats, inspectReport, alerts] = await Promise.all([
         getActivity({ page, limit, sort, order, filters }),
         // Stats stay unfiltered: the cards describe all recorded activity, not
         // the current table view.
         getActivityStats(),
+        getActivityInspect(filters),
+        getAlerts().catch(() => null),
       ]);
       if (id !== requestID) return;
       rows = activity.data;
       total = activity.total;
       totalPages = activity.total_pages;
       stats = activityStats;
+      inspect = inspectReport;
+      alertsState = alerts;
     } catch (error) {
       console.error("Failed to refresh activity:", error);
     }
@@ -76,6 +96,10 @@
     filters = nextFilters;
     page = 1;
     storedFilters.set(nextFilters);
+  }
+
+  function applyQuickFilter(patch: Partial<ActivityFilters>) {
+    setFilters({ ...emptyActivityFilters(), ...patch });
   }
 
   // scheduleRefresh throttles SSE-driven refreshes to one per second; a
@@ -127,6 +151,178 @@
   <div class="mt-4 mb-4">
     <ActivityStats {stats} />
   </div>
+
+  {#if alertsState && (alertsState.err_rate_5m > 0 || alertsState.active_count > 0)}
+    {@const highErr = alertsState.err_rate_5m >= 5 || alertsState.active_count > 0}
+    <div
+      class={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+        highErr
+          ? "border-destructive/50 bg-destructive/10 text-destructive"
+          : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+      }`}
+      role="status"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <AlertTriangle class="size-4 shrink-0" />
+        <span class="font-semibold">5m Error Rate: {alertsState.err_rate_5m.toFixed(1)}%</span>
+        {#if alertsState.active_count > 0}
+          <span>· {alertsState.active_count} active alert(s)</span>
+        {/if}
+      </div>
+      {#if alertsState.err_rate_5m > 0}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-6 px-2 text-xs"
+          onclick={() => applyQuickFilter({ status: "error" })}
+        >
+          Show Failed
+        </Button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if inspect}
+    <Card.Root class="mb-4 p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-3 text-sm">
+          <span class="font-medium">Request Inspection</span>
+          <span class="text-muted-foreground text-xs tabular-nums">
+            Analyzed: {inspect.total_requests} · Errors:
+            <span class={inspect.error_requests > 0 ? "font-semibold text-destructive" : "text-foreground"}>
+              {inspect.error_requests} ({inspect.error_rate_percent.toFixed(1)}%)
+            </span>
+            · Slow (&ge;{inspect.slow_duration_ms}ms or &le;{inspect.slow_tps} tok/s):
+            <span class={inspect.slow_requests > 0 ? "font-semibold text-amber-500" : "text-foreground"}>
+              {inspect.slow_requests}
+            </span>
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            variant={filters.status === "error" ? "default" : "outline"}
+            size="sm"
+            class="h-7 text-xs"
+            onclick={() => applyQuickFilter({ status: filters.status === "error" ? "" : "error" })}
+          >
+            <AlertTriangle class="mr-1 size-3.5" />
+            Errors ({inspect.error_requests})
+          </Button>
+          <Button
+            variant={filters.maxTPS === "5" ? "default" : "outline"}
+            size="sm"
+            class="h-7 text-xs"
+            onclick={() => applyQuickFilter({ maxTPS: filters.maxTPS === "5" ? "" : "5" })}
+          >
+            <Gauge class="mr-1 size-3.5" />
+            Slow (&le;5 tok/s)
+          </Button>
+          {#if hasActiveFilters(filters)}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 text-xs"
+              onclick={() => setFilters(emptyActivityFilters())}
+            >
+              Reset
+            </Button>
+          {/if}
+          <a
+            href={activityExportUrl("csv", filters)}
+            class="border-input bg-background hover:bg-accent inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium"
+          >
+            <Download class="mr-1 size-3.5" />
+            CSV
+          </a>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-7 text-xs"
+            onclick={() => (inspectOpen = !inspectOpen)}
+          >
+            {inspectOpen ? "Hide breakdown" : "Breakdown"}
+            {#if inspectOpen}
+              <ChevronUp class="ml-1 size-3.5" />
+            {:else}
+              <ChevronDown class="ml-1 size-3.5" />
+            {/if}
+          </Button>
+        </div>
+      </div>
+
+      {#if inspectOpen}
+        <div class="mt-3 grid gap-4 border-t pt-3 lg:grid-cols-2">
+          <div>
+            <div class="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wider">
+              Per-Model Speed &amp; Reliability
+            </div>
+            {#if inspect.model_summaries.length === 0}
+              <p class="text-muted-foreground text-xs">No requests in current filter.</p>
+            {:else}
+              <div class="overflow-x-auto">
+                <table class="w-full text-xs">
+                  <thead>
+                    <tr class="text-muted-foreground border-b text-left">
+                      <th class="py-1 pr-2">Model</th>
+                      <th class="py-1 pr-2">Reqs</th>
+                      <th class="py-1 pr-2">Err%</th>
+                      <th class="py-1 pr-2">Avg TTFT</th>
+                      <th class="py-1 pr-2">Avg Decode</th>
+                      <th class="py-1">P95 Dur</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each inspect.model_summaries as ms (ms.model)}
+                      <tr class="border-b border-border/50 tabular-nums">
+                        <td class="py-1 pr-2 font-medium">{ms.model}</td>
+                        <td class="py-1 pr-2">{ms.requests}</td>
+                        <td class={["py-1 pr-2", ms.error_count > 0 && "text-destructive"]}>
+                          {ms.error_rate_percent.toFixed(1)}%
+                        </td>
+                        <td class="py-1 pr-2">{ms.avg_ttft_ms > 0 ? formatDuration(Math.round(ms.avg_ttft_ms)) : "-"}</td>
+                        <td class="py-1 pr-2">{ms.avg_tokens_per_second > 0 ? `${ms.avg_tokens_per_second.toFixed(1)} t/s` : "-"}</td>
+                        <td class="py-1">{ms.p95_duration_ms > 0 ? formatDuration(Math.round(ms.p95_duration_ms)) : "-"}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
+          </div>
+
+          <div>
+            <div class="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wider">
+              Top Errors &amp; Status Breakdown
+            </div>
+            {#if inspect.status_breakdown.length > 0}
+              <div class="mb-2 flex flex-wrap gap-2 text-xs tabular-nums">
+                {#each inspect.status_breakdown as sb (sb.status_code)}
+                  <span class="rounded border px-2 py-0.5">
+                    HTTP {sb.status_code}: <strong>{sb.count}</strong>
+                  </span>
+                {/each}
+              </div>
+            {/if}
+            {#if inspect.top_errors.length === 0}
+              <p class="text-muted-foreground text-xs">No errors recorded in current filter.</p>
+            {:else}
+              <ul class="space-y-1 text-xs">
+                {#each inspect.top_errors.slice(0, 6) as errItem}
+                  <li class="flex items-start justify-between gap-2 rounded bg-muted/40 px-2 py-1">
+                    <span class="truncate font-mono" title={errItem.error_msg}>
+                      [{errItem.model || "-"}] {errItem.error_msg}
+                    </span>
+                    <span class="shrink-0 font-semibold tabular-nums">{errItem.count}×</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        </div>
+      {/if}
+    </Card.Root>
+  {/if}
 
   <ActivityTable
     metrics={rows}
