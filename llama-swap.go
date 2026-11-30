@@ -235,6 +235,7 @@ func main() {
 	flagDetectHW := flag.Bool("detect-hardware", false, "detect host hardware and environment and exit")
 	flagBenchmark := flag.Bool("benchmark", false, "run machine performance benchmark and exit")
 	flagDoctor := flag.Bool("doctor", false, "run cross-platform system readiness checks and exit")
+	flagCleanOrphans := flag.Bool("clean-orphans", false, "terminate matching orphaned upstream model processes on startup")
 	flagJSON := flag.Bool("json", false, "output JSON for -detect-hardware, -benchmark, or -doctor")
 	flagVersion := flag.Bool("version", false, "show version and exit")
 	flagWatchConfig := flag.Bool("watch-config", false, "reload config on file change")
@@ -330,6 +331,32 @@ func main() {
 
 	applyLogSettings(cfg)
 	proxyLog.Debugf("PID: %d", os.Getpid())
+
+	// Acquire an OS-level exclusive lock before opening SQLite stores or binding
+	// listeners so concurrent or duplicate launches fail atomically.
+	releaseInstanceLock, lockErr := acquireInstanceLock(*flagPIDFile, listenAddr)
+	if lockErr != nil {
+		slog.Error("instance lock check failed", "error", lockErr)
+		os.Exit(1)
+	}
+	defer releaseInstanceLock()
+
+	if *flagCleanOrphans || cfg.CleanupOrphans {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		orphans, cleanErr := process.CleanupOrphanProcesses(cleanCtx, cfg.Models, nil, false)
+		cleanCancel()
+		if cleanErr != nil {
+			proxyLog.Warnf("orphan cleanup failed: %v", cleanErr)
+		} else {
+			for _, o := range orphans {
+				if o.Killed {
+					proxyLog.Warnf("terminated orphaned upstream process pid=%d model=%s (%s)", o.PID, o.ModelID, o.Name)
+				} else if o.Error != "" {
+					proxyLog.Warnf("failed to terminate orphaned process pid=%d model=%s: %s", o.PID, o.ModelID, o.Error)
+				}
+			}
+		}
+	}
 
 	// Hardware describes the inference host and remains stable for the life of
 	// this process, including config reloads. Detection is best effort so an
@@ -568,8 +595,9 @@ func main() {
 	initialSrv.SetLifecycleHooks(lifecycleHooks)
 
 	startedAt := time.Now()
-	cleanupControl, err := setupLifecycleControl(
+	cleanupControl, err := setupLifecycleControlWithLock(
 		*flagPIDFile,
+		true,
 		func() any {
 			activeMu.RLock()
 			srv := activeSrv

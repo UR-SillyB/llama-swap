@@ -170,6 +170,11 @@
             "default": 0,
             "description": "Default TTL for all models in seconds, 0 means no TTL and models will never be automatically unloaded"
         },
+        "cleanupOrphans": {
+            "type": "boolean",
+            "default": false,
+            "description": "Terminate matching orphaned upstream model processes found at startup before starting llama-swap"
+        },
         "unloadTimeout": {
             "type": "integer",
             "minimum": 0,

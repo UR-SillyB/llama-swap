@@ -570,6 +570,7 @@ func (s *Server) routes() {
 	mux.Handle("GET /api/server/status", apiChain.ThenFunc(s.handleAPIServerStatus))
 	mux.Handle("POST /api/server/reload", apiChain.ThenFunc(s.handleAPIServerReload))
 	mux.Handle("POST /api/server/shutdown", apiChain.ThenFunc(s.handleAPIServerShutdown))
+	mux.Handle("POST /api/server/clean-orphans", apiChain.ThenFunc(s.handleAPICleanOrphans))
 
 	// Stateless MCP server exposing llama-swap's own documentation as tools,
 	// consumed by the Playground's agentic chat and by any external MCP client.

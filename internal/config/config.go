@@ -261,6 +261,9 @@ type Config struct {
 	// automatic port assignments
 	StartPort int `yaml:"startPort"`
 
+	// clean up matching orphaned upstream processes left over from prior runs on startup
+	CleanupOrphans bool `yaml:"cleanupOrphans"`
+
 	// hooks, see: #209
 	Hooks HooksConfig `yaml:"hooks"`
 

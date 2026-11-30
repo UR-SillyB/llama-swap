@@ -135,11 +135,13 @@ type ProcessCommand struct {
 
 	// lastUse is the unix-nano timestamp of the most recent activity baseline.
 	// It is initialized when the process becomes Ready and updated after ServeHTTP completes.
-	lastUse  atomic.Int64
-	inflight atomic.Int64 // current in-flight ServeHTTP calls
-	pid      atomic.Int64 // OS PID of the active upstream process, 0 when stopped
-	pinned   atomic.Bool  // true when pinned against TTL / gpu_yield auto-unload
-	port     int          // local TCP port parsed from config.Proxy
+	lastUse       atomic.Int64
+	inflight      atomic.Int64 // current in-flight ServeHTTP calls
+	pid           atomic.Int64 // OS PID of the active upstream process, 0 when stopped
+	pinned        atomic.Bool  // true when pinned against TTL / gpu_yield auto-unload
+	port          atomic.Int64 // active local TCP port parsed/rebound from config.Proxy
+	activeProxy   atomic.Pointer[string]
+	activeCmdStop atomic.Pointer[string]
 
 	statsMu            sync.Mutex
 	coldLoads          int
@@ -178,12 +180,20 @@ func New(
 		parentCtx:     parentCtx,
 		processLogger: processLogger,
 		proxyLogger:   proxyLogger,
-		port:          port,
 
 		startCh:     make(chan startReq),
 		stopCh:      make(chan stopReq),
 		waitReadyCh: make(chan waitReadyReq),
 		waitDelay:   cmdWaitDelay,
+	}
+	p.port.Store(int64(port))
+	if conf.Proxy != "" {
+		px := conf.Proxy
+		p.activeProxy.Store(&px)
+	}
+	if conf.CmdStop != "" {
+		cs := conf.CmdStop
+		p.activeCmdStop.Store(&cs)
 	}
 	p.status.Store(&Status{State: StateStopped})
 
@@ -540,6 +550,20 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		return startResult{err: fmt.Errorf("invalid proxy URL %q: %w", p.config.Proxy, err)}
 	}
 
+	envCopy := append([]string(nil), p.config.Env...)
+	checkEndpoint := p.config.CheckEndpoint
+	cmdStop := p.config.CmdStop
+	var chosenPort int
+	args, envCopy, proxyURL, checkEndpoint, cmdStop, chosenPort = resolveUpstreamPort(
+		args, envCopy, proxyURL, checkEndpoint, cmdStop, p.proxyLogger, p.id,
+	)
+	if chosenPort > 0 {
+		p.port.Store(int64(chosenPort))
+	}
+	activeProxyStr := proxyURL.String()
+	p.activeProxy.Store(&activeProxyStr)
+	p.activeCmdStop.Store(&cmdStop)
+
 	reverseProxy := httputil.NewSingleHostReverseProxy(proxyURL)
 	reverseProxy.Transport = &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
@@ -595,12 +619,12 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 	cmd := exec.CommandContext(cmdCtx, args[0], args[1:]...)
 	cmd.Stderr = p.processLogger
 	cmd.Stdout = p.processLogger
-	cmd.Env = append(cmd.Environ(), p.config.Env...)
+	cmd.Env = append(cmd.Environ(), envCopy...)
 	cmd.Cancel = func() error { return p.sendStopSignal(cmd) }
 	cmd.WaitDelay = p.waitDelay
 	setProcAttributes(cmd)
 
-	p.proxyLogger.Debugf("<%s> Executing start command: %s, env: %s", p.id, strings.Join(args, " "), strings.Join(p.config.Env, ", "))
+	p.proxyLogger.Debugf("<%s> Executing start command: %s, env: %s", p.id, strings.Join(args, " "), strings.Join(envCopy, ", "))
 
 	cmdDone := make(chan struct{})
 	if err := cmd.Start(); err != nil {
@@ -645,7 +669,7 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		return abort(ErrStartAborted)
 	}
 
-	checkEndpoint := strings.TrimSpace(p.config.CheckEndpoint)
+	checkEndpoint = strings.TrimSpace(checkEndpoint)
 	if checkEndpoint == "none" {
 		// Without a health check the upstream may not be listening yet, so
 		// detection runs alongside serving, with retries, for as long as the
@@ -688,13 +712,13 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		// Tagged so the proxy ErrorHandler logs a not-yet-listening upstream
 		// at debug rather than as a proxy error once per poll.
 		checkCtx := context.WithValue(startCtx, healthCheckKey{}, true)
-		req, _ := http.NewRequestWithContext(checkCtx, "GET", p.config.CheckEndpoint, nil)
+		req, _ := http.NewRequestWithContext(checkCtx, "GET", checkEndpoint, nil)
 		rr := httptest.NewRecorder()
 		reverseProxy.ServeHTTP(rr, req)
 		resp := rr.Result()
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
-			p.proxyLogger.Infof("<%s> Health check passed on %s%s", p.id, p.config.Proxy, p.config.CheckEndpoint)
+			p.proxyLogger.Infof("<%s> Health check passed on %s%s", p.id, activeProxyStr, checkEndpoint)
 			break
 		} else if startCtx.Err() != nil {
 			return abort(ErrStartAborted)
@@ -740,10 +764,14 @@ func (p *ProcessCommand) sendStopSignal(cmd *exec.Cmd) error {
 		return nil
 	}
 	pid := cmd.Process.Pid
-	if p.config.CmdStop != "" {
-		p.processLogger.Debugf("<%s> sendStopSignal() using CmdStop %q for pid %d", p.id, p.config.CmdStop, pid)
+	activeStop := p.config.CmdStop
+	if cs := p.activeCmdStop.Load(); cs != nil {
+		activeStop = *cs
+	}
+	if activeStop != "" {
+		p.processLogger.Debugf("<%s> sendStopSignal() using CmdStop %q for pid %d", p.id, activeStop, pid)
 		stopArgs, err := config.SanitizeCommand(
-			strings.ReplaceAll(p.config.CmdStop, "${PID}", fmt.Sprintf("%d", pid)),
+			strings.ReplaceAll(activeStop, "${PID}", fmt.Sprintf("%d", pid)),
 		)
 		if err == nil {
 			p.processLogger.Debugf("<%s> sendStopSignal() running stop command: %s", p.id, strings.Join(stopArgs, " "))
@@ -964,7 +992,7 @@ func (p *ProcessCommand) Status() Status {
 	}
 	st.PID = int(p.pid.Load())
 	st.Inflight = p.inflight.Load()
-	st.Port = p.port
+	st.Port = int(p.port.Load())
 	st.Pinned = p.pinned.Load()
 	if lu := p.lastUse.Load(); lu > 0 {
 		st.LastUsedAt = time.Unix(0, lu)
@@ -1138,7 +1166,11 @@ const detectTimeout = 2 * time.Second
 // Detection failing is normal (image, speech and transcription servers have
 // no model listing) and never stops the process from serving.
 func (p *ProcessCommand) detectUpstream(ctx context.Context, retry bool) {
-	base, err := url.Parse(p.config.Proxy)
+	proxyStr := p.config.Proxy
+	if ap := p.activeProxy.Load(); ap != nil && *ap != "" {
+		proxyStr = *ap
+	}
+	base, err := url.Parse(proxyStr)
 	if err != nil {
 		return
 	}

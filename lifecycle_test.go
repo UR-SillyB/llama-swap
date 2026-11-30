@@ -80,3 +80,28 @@ func TestLifecycleControl_StatusReloadStop(t *testing.T) {
 	_, err = os.Stat(controlFilePath(pidPath))
 	assert.True(t, os.IsNotExist(err))
 }
+
+func TestInstanceKernelLock_BlocksConcurrentAndReleases(t *testing.T) {
+	dir := t.TempDir()
+	pidPath := filepath.Join(dir, "instance.pid")
+
+	release1, err := acquireInstanceLock(pidPath, ":18080")
+	require.NoError(t, err)
+
+	// Second acquisition on the same lock path must fail even with no PID file written.
+	_, err2 := acquireInstanceLock(pidPath, ":18080")
+	require.ErrorContains(t, err2, "already running")
+
+	// Default listen-scoped lock also blocks duplicate without -pid-file.
+	relListen, err := acquireInstanceLock("", "127.0.0.1:29999")
+	require.NoError(t, err)
+	_, dupListenErr := acquireInstanceLock("", "127.0.0.1:29999")
+	require.ErrorContains(t, dupListenErr, "already running")
+	relListen()
+
+	// Releasing permits immediate re-acquisition.
+	release1()
+	release3, err := acquireInstanceLock(pidPath, ":18080")
+	require.NoError(t, err)
+	release3()
+}

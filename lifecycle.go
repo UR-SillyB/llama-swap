@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,21 @@ type controlInfo struct {
 
 func controlFilePath(pidPath string) string {
 	return pidPath + ".ctl"
+}
+
+func instanceLockPath(pidPath, listenAddr string) string {
+	pidPath = strings.TrimSpace(pidPath)
+	if pidPath != "" {
+		return pidPath + ".lock"
+	}
+	sum := sha256.Sum256([]byte(strings.TrimSpace(listenAddr)))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("llama-swap-%x.lock", sum[:8]))
+}
+
+// acquireInstanceLock obtains an OS-level exclusive lock before the server opens
+// databases, starts monitors, or binds sockets.
+func acquireInstanceLock(pidPath, listenAddr string) (func(), error) {
+	return acquireFileLock(instanceLockPath(pidPath, listenAddr))
 }
 
 func controlServerAlive(pidPath string) bool {
@@ -80,13 +96,33 @@ func setupLifecycleControl(
 	onReload func() error,
 	onStop func(),
 ) (func(), error) {
+	return setupLifecycleControlWithLock(pidPath, false, onStatus, onReload, onStop)
+}
+
+func setupLifecycleControlWithLock(
+	pidPath string,
+	lockAlreadyHeld bool,
+	onStatus func() any,
+	onReload func() error,
+	onStop func(),
+) (func(), error) {
 	pidPath = strings.TrimSpace(pidPath)
 	if pidPath == "" {
 		return func() {}, nil
 	}
 
+	releaseLock := func() {}
+	if !lockAlreadyHeld {
+		var err error
+		releaseLock, err = acquireFileLock(instanceLockPath(pidPath, ""))
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if existingPID, err := readPIDFile(pidPath); err == nil && isProcessAlive(existingPID) {
 		if existingPID != os.Getpid() || controlServerAlive(pidPath) {
+			releaseLock()
 			return nil, fmt.Errorf("llama-swap is already running (pid %d)", existingPID)
 		}
 	}
@@ -158,15 +194,18 @@ func setupLifecycleControl(
 	})
 	if err != nil {
 		_ = ctlSrv.Close()
+		releaseLock()
 		return nil, err
 	}
 	if err := os.WriteFile(ctlPath, ctlData, 0o600); err != nil {
 		_ = ctlSrv.Close()
+		releaseLock()
 		return nil, fmt.Errorf("write control file: %w", err)
 	}
 	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644); err != nil {
 		_ = os.Remove(ctlPath)
 		_ = ctlSrv.Close()
+		releaseLock()
 		return nil, fmt.Errorf("write pid file: %w", err)
 	}
 
@@ -178,6 +217,7 @@ func setupLifecycleControl(
 		if curPID, err := readPIDFile(pidPath); err == nil && curPID == os.Getpid() {
 			_ = os.Remove(pidPath)
 		}
+		releaseLock()
 	}
 	return cleanup, nil
 }

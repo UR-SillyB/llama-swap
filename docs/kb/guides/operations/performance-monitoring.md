@@ -3,7 +3,7 @@ title: Performance monitoring and GPU stats
 summary: Choose which monitors collect CPU, RAM and GPU stats, combine tools for mixed GPUs, and stop polling idle GPUs.
 category: guides
 tags: [performance, gpu, nvidia-smi, rocm-smi, lact, mactop, xpu-smi, sysfs, intel, metrics, prometheus, power, testdata-smi, alerts, gpu-yield]
-config_keys: [performance, performance.disabled, performance.every, performance.disableIdlePause, performance.monitors, performance.retention, alerts, gpuYield, models.*.restart]
+config_keys: [performance, performance.disabled, performance.every, performance.disableIdlePause, performance.monitors, performance.retention, alerts, gpuYield, cleanupOrphans, models.*.restart]
 updated: 2026-11-29
 ---
 

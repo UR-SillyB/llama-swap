@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
+	"github.com/mostlygeek/llama-swap/internal/process"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
 )
 
@@ -117,4 +119,48 @@ func (s *Server) handleAPIServerShutdown(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusAccepted)
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "shutting_down"})
 	go onShutdown()
+}
+
+func (s *Server) handleAPICleanOrphans(w http.ResponseWriter, r *http.Request) {
+	dryRun := strings.EqualFold(r.URL.Query().Get("dry_run"), "1") ||
+		strings.EqualFold(r.URL.Query().Get("dry_run"), "true")
+	var body struct {
+		DryRun *bool `json:"dry_run"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.DryRun != nil {
+		dryRun = *body.DryRun
+	}
+
+	activePIDs := make(map[int]bool)
+	if s.local != nil {
+		for _, st := range s.local.RunningStatus() {
+			if st.PID > 0 {
+				activePIDs[st.PID] = true
+			}
+		}
+	}
+
+	orphans, err := process.CleanupOrphanProcesses(r.Context(), s.cfg.Models, activePIDs, dryRun)
+	if err != nil {
+		swaputil.SendResponse(w, r, http.StatusInternalServerError, err.Error())
+		return
+	}
+	killedCount := 0
+	for _, o := range orphans {
+		if o.Killed {
+			killedCount++
+		}
+	}
+	if !dryRun && killedCount > 0 {
+		s.recordOpsEvent("orphan_cleanup", "", "cleaned orphaned upstream processes", "warn")
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"dry_run": dryRun,
+		"matched": len(orphans),
+		"killed":  killedCount,
+		"orphans": orphans,
+	})
 }
