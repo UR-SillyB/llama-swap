@@ -101,6 +101,8 @@ export interface ActivityLogEntry {
   ttft_ms?: number;
   queue_ms?: number;
   cold_load?: boolean;
+  /** true when llama-swap estimated the speeds from timings (upstream reported none) */
+  speed_estimated?: boolean;
   capture_id?: string;
   has_capture: boolean;
   error_msg?: string;
@@ -231,6 +233,9 @@ export interface HistogramData {
   p99: number;
   p95: number;
   p50: number;
+  /** values pushed into the first/last bucket by p1-p99 clipping */
+  out_low?: number;
+  out_high?: number;
 }
 
 export interface ActivityStatsData {
@@ -240,10 +245,16 @@ export interface ActivityStatsData {
   total_input_tokens: number;
   total_output_tokens: number;
   total_cache_tokens: number;
+  /** token-weighted rates, not a mean of per-request rates */
   avg_prompt_per_second?: number;
   avg_tokens_per_second?: number;
   avg_ttft_ms?: number;
   avg_duration_ms?: number;
+  p50_tokens_per_second?: number;
+  p95_tokens_per_second?: number;
+  p50_ttft_ms?: number;
+  /** rows whose speed llama-swap estimated because the upstream reported none */
+  estimated_requests?: number;
   prompt_histogram: HistogramData | null;
   gen_histogram: HistogramData | null;
   ttft_histogram?: HistogramData | null;

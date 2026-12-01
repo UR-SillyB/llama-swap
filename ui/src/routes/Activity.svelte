@@ -35,7 +35,9 @@
   let stats = $state<ActivityStatsData | null>(null);
   let inspect = $state<ActivityInspectReport | null>(null);
   let alertsState = $state<AlertsResponse | null>(null);
-  let inspectOpen = $state(false);
+  // The per-model speed table is the most useful part of the inspect panel,
+  // so it opens by default; the aggregate line above it stays as the summary.
+  let inspectOpen = $state(true);
   let page = $state(1);
   let limit = $state($storedPageSize);
   let sort = $state("id");
@@ -58,9 +60,10 @@
     try {
       const [activity, activityStats, inspectReport, alerts] = await Promise.all([
         getActivity({ page, limit, sort, order, filters }),
-        // Stats stay unfiltered: the cards describe all recorded activity, not
-        // the current table view.
-        getActivityStats(),
+        // Stats follow the table's filter: the cards, the inspect panel and
+        // the table must describe the same rows, or the same page shows the
+        // same label twice with two different numbers.
+        getActivityStats(filters),
         getActivityInspect(filters),
         getAlerts().catch(() => null),
       ]);
@@ -149,7 +152,7 @@
 
 <div class="p-2">
   <div class="mt-4 mb-4">
-    <ActivityStats {stats} />
+    <ActivityStats {stats} filtered={hasActiveFilters(filters)} />
   </div>
 
   {#if alertsState && (alertsState.err_rate_5m > 0 || alertsState.active_count > 0)}
@@ -268,7 +271,7 @@
                       <th class="py-1 pr-2">请求数</th>
                       <th class="py-1 pr-2">错误率</th>
                       <th class="py-1 pr-2">平均 TTFT</th>
-                      <th class="py-1 pr-2">平均解码</th>
+                      <th class="py-1 pr-2" title="按 token 加权的生成速度；括号内为 P50">生成速度</th>
                       <th class="py-1">P95 耗时</th>
                     </tr>
                   </thead>
@@ -281,7 +284,14 @@
                           {ms.error_rate_percent.toFixed(1)}%
                         </td>
                         <td class="py-1 pr-2">{ms.avg_ttft_ms > 0 ? formatDuration(Math.round(ms.avg_ttft_ms)) : "-"}</td>
-                        <td class="py-1 pr-2">{ms.avg_tokens_per_second > 0 ? `${ms.avg_tokens_per_second.toFixed(1)} t/s` : "-"}</td>
+                        <td class="py-1 pr-2">
+                          {#if ms.avg_tokens_per_second > 0}
+                            {ms.avg_tokens_per_second.toFixed(1)} t/s
+                            <span class="text-muted-foreground">(P50 {ms.p50_tokens_per_second.toFixed(1)})</span>
+                          {:else}
+                            -
+                          {/if}
+                        </td>
                         <td class="py-1">{ms.p95_duration_ms > 0 ? formatDuration(Math.round(ms.p95_duration_ms)) : "-"}</td>
                       </tr>
                     {/each}

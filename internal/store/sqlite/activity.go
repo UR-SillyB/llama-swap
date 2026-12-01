@@ -56,14 +56,19 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 	if entry.ColdLoad {
 		coldInt = 1
 	}
+	estimatedInt := 0
+	if entry.SpeedEstimated {
+		estimatedInt = 1
+	}
 
 	res, err := r.db.ExecContext(ctx, `
 		INSERT INTO activity (
 			ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
 			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load,
-			error_msg, metadata_json, task, route, peer_id, reasoning_tokens, capture_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			error_msg, metadata_json, task, route, peer_id, reasoning_tokens, capture_id,
+			speed_estimated
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entry.Timestamp.Unix(),
 		entry.Src,
 		entry.Model,
@@ -88,6 +93,7 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		entry.PeerID,
 		entry.Tokens.ReasoningTokens,
 		entry.CaptureID,
+		estimatedInt,
 	)
 	if err != nil {
 		return store.ActivityLogEntry{}, fmt.Errorf("insert activity: %w", err)
@@ -115,7 +121,7 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
 			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
-			task, route, peer_id, reasoning_tokens, capture_id
+			task, route, peer_id, reasoning_tokens, capture_id, speed_estimated
 		FROM activity`+where+activityOrderBy(query)+`
 		LIMIT ? OFFSET ?`,
 		append(args, query.Limit, offset)...,
@@ -147,27 +153,17 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 }
 
 func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStatsQuery) (store.ActivityStats, error) {
-	filter := store.ActivityFilter{
-		Start: query.Start,
-		End:   query.End,
-	}
-	if model := strings.TrimSpace(query.Model); model != "" {
-		filter.Models = []string{model}
-	}
-	where, args := activityWhere(filter)
-	totalExpr := `COALESCE(MAX(id), 0)`
-	if !query.Start.IsZero() || !query.End.IsZero() {
-		totalExpr = `COUNT(*)`
-	}
+	where, args := activityWhere(query.ActivityFilter)
 	row := r.db.QueryRowContext(ctx, `
 		SELECT
-			`+totalExpr+`,
+			COUNT(*),
 			COALESCE(SUM(CASE WHEN error_msg = '' AND (resp_status_code = 0 OR resp_status_code < 400) THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN error_msg != '' OR resp_status_code >= 400 THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(input_tokens), 0),
 			COALESCE(SUM(output_tokens), 0),
 			COALESCE(SUM(CASE WHEN cache_tokens > 0 THEN cache_tokens ELSE 0 END), 0),
-			COALESCE(AVG(CASE WHEN duration_ms > 0 THEN duration_ms END), 0)
+			COALESCE(AVG(CASE WHEN duration_ms > 0 THEN duration_ms END), 0),
+			COALESCE(SUM(CASE WHEN speed_estimated = 1 THEN 1 ELSE 0 END), 0)
 		FROM activity`+where, args...)
 
 	var stats store.ActivityStats
@@ -179,21 +175,47 @@ func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStat
 		&stats.TotalOutputTokens,
 		&stats.TotalCacheTokens,
 		&stats.AvgDurationMs,
+		&stats.EstimatedRequests,
 	); err != nil {
 		return store.ActivityStats{}, fmt.Errorf("activity stats: %w", err)
 	}
 
-	promptValues, genValues, ttftValues, err := r.speedValues(ctx, where, args)
+	sample, err := r.speedValues(ctx, where, args)
 	if err != nil {
 		return store.ActivityStats{}, err
 	}
-	stats.AvgPromptPerSecond = meanFloat64(promptValues)
-	stats.AvgTokensPerSecond = meanFloat64(genValues)
-	stats.AvgTtftMs = meanFloat64(ttftValues)
-	stats.PromptHistogram = store.NewHistogram(promptValues)
-	stats.GenerationHistogram = store.NewHistogram(genValues)
-	stats.TtftHistogram = store.NewHistogram(ttftValues)
+	// Token-weighted rates: total tokens over the total seconds those rates
+	// imply, so a 2000-token generation counts for twenty times what a
+	// 100-token one does. A plain mean of per-request rates let a two-token
+	// reply at 400 tok/s outvote a long generation at 40 tok/s.
+	stats.AvgTokensPerSecond = weightedRate(sample.genTokens, sample.gen)
+	stats.AvgPromptPerSecond = weightedRate(sample.uncachedTokens, sample.prompt)
+	stats.AvgTtftMs = meanFloat64(sample.ttft)
+	stats.P50TokensPerSecond = percentileFloat64(sample.gen, 50)
+	stats.P95TokensPerSecond = percentileFloat64(sample.gen, 95)
+	stats.P50TtftMs = percentileFloat64(sample.ttft, 50)
+	stats.PromptHistogram = store.NewHistogram(sample.prompt)
+	stats.GenerationHistogram = store.NewHistogram(sample.gen)
+	stats.TtftHistogram = store.NewHistogram(sample.ttft)
 	return stats, nil
+}
+
+// weightedRate returns total tokens per total seconds, where each row
+// contributed tokens[i] at a rate of rates[i]. Rows missing either number are
+// skipped.
+func weightedRate(tokens []int, rates []float64) float64 {
+	var tokenSum, seconds float64
+	for i, rate := range rates {
+		if rate <= 0 || i >= len(tokens) || tokens[i] <= 0 {
+			continue
+		}
+		tokenSum += float64(tokens[i])
+		seconds += float64(tokens[i]) / rate
+	}
+	if seconds <= 0 {
+		return 0
+	}
+	return tokenSum / seconds
 }
 
 func meanFloat64(vals []float64) float64 {
@@ -207,9 +229,20 @@ func meanFloat64(vals []float64) float64 {
 	return sum / float64(len(vals))
 }
 
+// speedSample holds the per-request values Stats aggregates. Slices are
+// parallel where a rate needs its token count to weight it.
+type speedSample struct {
+	prompt         []float64 // prefill rate per row
+	uncachedTokens []int     // prompt tokens that were not cached, parallel to prompt
+	gen            []float64 // decode rate per row
+	genTokens      []int     // output tokens, parallel to gen
+	ttft           []float64
+}
+
 // speedValues reads speed and TTFT histogram source columns in a single scan.
 // Non-positive values mean the metric was not reported and are excluded per column.
-func (r *activityRepository) speedValues(ctx context.Context, where string, args []any) (prompt, gen, ttft []float64, err error) {
+func (r *activityRepository) speedValues(ctx context.Context, where string, args []any) (speedSample, error) {
+	var sample speedSample
 	filter := where
 	if filter == "" {
 		filter = ` WHERE prompt_per_second > 0 OR tokens_per_second > 0 OR ttft_ms > 0`
@@ -217,29 +250,32 @@ func (r *activityRepository) speedValues(ctx context.Context, where string, args
 		filter += ` AND (prompt_per_second > 0 OR tokens_per_second > 0 OR ttft_ms > 0)`
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT prompt_per_second, tokens_per_second, ttft_ms FROM activity`+filter, args...)
+		`SELECT prompt_per_second, tokens_per_second, ttft_ms, input_tokens, cache_tokens, output_tokens
+		FROM activity`+filter, args...)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("activity histogram: %w", err)
+		return sample, fmt.Errorf("activity histogram: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var promptValue, genValue float64
-		var ttftValue int
-		if err := rows.Scan(&promptValue, &genValue, &ttftValue); err != nil {
-			return nil, nil, nil, fmt.Errorf("activity histogram row: %w", err)
+		var ttftValue, inputValue, cacheValue, outputValue int
+		if err := rows.Scan(&promptValue, &genValue, &ttftValue, &inputValue, &cacheValue, &outputValue); err != nil {
+			return sample, fmt.Errorf("activity histogram row: %w", err)
 		}
 		if promptValue > 0 {
-			prompt = append(prompt, promptValue)
+			sample.prompt = append(sample.prompt, promptValue)
+			sample.uncachedTokens = append(sample.uncachedTokens, inputValue-max(cacheValue, 0))
 		}
 		if genValue > 0 {
-			gen = append(gen, genValue)
+			sample.gen = append(sample.gen, genValue)
+			sample.genTokens = append(sample.genTokens, outputValue)
 		}
 		if ttftValue > 0 {
-			ttft = append(ttft, float64(ttftValue))
+			sample.ttft = append(sample.ttft, float64(ttftValue))
 		}
 	}
-	return prompt, gen, ttft, rows.Err()
+	return sample, rows.Err()
 }
 
 func (r *activityRepository) Prune(ctx context.Context, maxRows int) error {
@@ -395,6 +431,7 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 	var entry store.ActivityLogEntry
 	var ts int64
 	var coldInt int
+	var estimatedInt int
 	var metadataJSON string
 	if err := scanner.Scan(
 		&entry.ID,
@@ -422,10 +459,12 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 		&entry.PeerID,
 		&entry.Tokens.ReasoningTokens,
 		&entry.CaptureID,
+		&estimatedInt,
 	); err != nil {
 		return store.ActivityLogEntry{}, fmt.Errorf("scan activity: %w", err)
 	}
 	entry.ColdLoad = coldInt != 0
+	entry.SpeedEstimated = estimatedInt != 0
 	entry.Timestamp = time.Unix(ts, 0)
 	if metadataJSON != "" {
 		if err := json.Unmarshal([]byte(metadataJSON), &entry.Metadata); err != nil {
@@ -465,7 +504,7 @@ func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityIn
 			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
 			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
 			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
-			task, route, peer_id, reasoning_tokens, capture_id
+			task, route, peer_id, reasoning_tokens, capture_id, speed_estimated
 		FROM activity`+where+`
 		ORDER BY id DESC`, args...)
 	if err != nil {
@@ -493,6 +532,7 @@ func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityIn
 		durations []float64
 		ttfts     []float64
 		genSpeeds []float64
+		genTokens []int // output tokens, parallel to genSpeeds
 		pSpeeds   []float64
 	}
 	modelsMap := make(map[string]*modelAcc)
@@ -527,7 +567,12 @@ func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityIn
 			report.SuccessRequests++
 		}
 
-		isSlow := entry.DurationMs >= query.SlowDurationMs ||
+		// Slow means the model was slow, not that the client waited in line:
+		// queue and cold-load time is not generation, and one model swap
+		// would otherwise flag an ordinary request as slow. Queue waits stay
+		// visible as queue_ms on the row itself.
+		generatingMs := entry.DurationMs - entry.QueueMs
+		isSlow := generatingMs >= query.SlowDurationMs ||
 			(entry.Tokens.TokensPerSecond > 0 && entry.Tokens.TokensPerSecond <= query.SlowTPS)
 		if isSlow {
 			report.SlowRequests++
@@ -565,6 +610,7 @@ func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityIn
 		}
 		if entry.Tokens.TokensPerSecond > 0 {
 			ma.genSpeeds = append(ma.genSpeeds, entry.Tokens.TokensPerSecond)
+			ma.genTokens = append(ma.genTokens, entry.Tokens.OutputTokens)
 		}
 		if entry.Tokens.PromptPerSecond > 0 {
 			ma.pSpeeds = append(ma.pSpeeds, entry.Tokens.PromptPerSecond)
@@ -600,7 +646,8 @@ func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityIn
 		s.P95DurationMs = percentileFloat64(ma.durations, 95)
 		s.AvgTtftMs = meanFloat64(ma.ttfts)
 		s.P95TtftMs = percentileFloat64(ma.ttfts, 95)
-		s.AvgTokensPerSecond = meanFloat64(ma.genSpeeds)
+		// Token-weighted, matching ActivityStats.AvgTokensPerSecond.
+		s.AvgTokensPerSecond = weightedRate(ma.genTokens, ma.genSpeeds)
 		s.P50TokensPerSecond = percentileFloat64(ma.genSpeeds, 50)
 		s.AvgPromptPerSecond = meanFloat64(ma.pSpeeds)
 		report.ModelSummaries = append(report.ModelSummaries, s)

@@ -331,7 +331,7 @@ func TestStore_ActivityStats(t *testing.T) {
 		}
 	}
 
-	stats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{Model: "m1"})
+	stats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{ActivityFilter: store.ActivityFilter{Models: []string{"m1"}}})
 	if err != nil {
 		t.Fatalf("ActivityStats: %v", err)
 	}
@@ -340,6 +340,98 @@ func TestStore_ActivityStats(t *testing.T) {
 	}
 	if stats.PromptHistogram == nil || stats.GenerationHistogram == nil {
 		t.Fatalf("expected histograms: %+v", stats)
+	}
+}
+
+func TestStore_ActivityStatsWeightedRates(t *testing.T) {
+	ctx := context.Background()
+	st, err := New("", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer st.Close()
+
+	// One two-token reply at 400 tok/s next to a 200-token generation at
+	// 40 tok/s. A plain mean of the two rates reports 220 tok/s, which is a
+	// number no request ran at; token-weighting reports the throughput the
+	// rows actually delivered: 202 tokens over ~5.005s of generation.
+	entries := []store.ActivityLogEntry{
+		{Timestamp: time.Unix(1, 0), Model: "m", Tokens: store.TokenMetrics{OutputTokens: 2, TokensPerSecond: 400}},
+		{Timestamp: time.Unix(2, 0), Model: "m", Tokens: store.TokenMetrics{OutputTokens: 200, TokensPerSecond: 40}},
+	}
+	for _, entry := range entries {
+		if _, err := st.Activity().Insert(ctx, entry); err != nil {
+			t.Fatalf("InsertActivity: %v", err)
+		}
+	}
+
+	stats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{})
+	if err != nil {
+		t.Fatalf("ActivityStats: %v", err)
+	}
+	if stats.AvgTokensPerSecond > 60 {
+		t.Fatalf("avg tokens/sec = %v, want token-weighted near 40, not the 220 plain mean", stats.AvgTokensPerSecond)
+	}
+	// The median of {40, 400} is 220, reported separately so the spread
+	// stays visible next to the weighted total.
+	if stats.P50TokensPerSecond < 200 {
+		t.Fatalf("p50 tokens/sec = %v, want the interpolated median", stats.P50TokensPerSecond)
+	}
+	if stats.P95TokensPerSecond <= stats.P50TokensPerSecond {
+		t.Fatalf("p95 %v should exceed p50 %v", stats.P95TokensPerSecond, stats.P50TokensPerSecond)
+	}
+}
+
+func TestStore_ActivityStatsFollowFilter(t *testing.T) {
+	ctx := context.Background()
+	st, err := New("", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer st.Close()
+
+	entries := []store.ActivityLogEntry{
+		{Timestamp: time.Unix(1, 0), Model: "fast", RespStatusCode: 200, Tokens: store.TokenMetrics{OutputTokens: 10, TokensPerSecond: 80}},
+		{Timestamp: time.Unix(2, 0), Model: "slow", RespStatusCode: 200, Tokens: store.TokenMetrics{OutputTokens: 10, TokensPerSecond: 3}},
+		{Timestamp: time.Unix(3, 0), Model: "slow", RespStatusCode: 500, ErrorMsg: "boom"},
+	}
+	for _, entry := range entries {
+		if _, err := st.Activity().Insert(ctx, entry); err != nil {
+			t.Fatalf("InsertActivity: %v", err)
+		}
+	}
+
+	// The dashboard cards must describe the rows the table shows, so Stats
+	// takes the same filter the list does.
+	filtered, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{
+		ActivityFilter: store.ActivityFilter{Models: []string{"slow"}},
+	})
+	if err != nil {
+		t.Fatalf("filtered ActivityStats: %v", err)
+	}
+	if filtered.TotalRequests != 2 || filtered.ErrorRequests != 1 {
+		t.Fatalf("filtered stats = %+v, want 2 requests / 1 error", filtered)
+	}
+
+	statusOnly, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{
+		ActivityFilter: store.ActivityFilter{StatusGroup: "error"},
+	})
+	if err != nil {
+		t.Fatalf("status ActivityStats: %v", err)
+	}
+	if statusOnly.TotalRequests != 1 || statusOnly.TotalOutputTokens != 0 {
+		t.Fatalf("status stats = %+v, want the single error row", statusOnly)
+	}
+	if statusOnly.GenerationHistogram != nil {
+		t.Fatalf("error rows have no rates, histogram = %+v", statusOnly.GenerationHistogram)
+	}
+
+	all, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{})
+	if err != nil {
+		t.Fatalf("all ActivityStats: %v", err)
+	}
+	if all.TotalRequests != 3 {
+		t.Fatalf("unfiltered total = %d, want 3", all.TotalRequests)
 	}
 }
 
@@ -373,16 +465,18 @@ func TestStore_PruneActivity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ActivityStats: %v", err)
 	}
-	if stats.TotalRequests != 5 {
-		t.Fatalf("total requests after prune = %d, want 5", stats.TotalRequests)
+	// Stats count live rows, so pruning lowers the total. An older build
+	// reported MAX(id), which kept counting pruned rows forever.
+	if stats.TotalRequests != 2 {
+		t.Fatalf("total requests after prune = %d, want 2", stats.TotalRequests)
 	}
 
-	modelStats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{Model: "m"})
+	modelStats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{ActivityFilter: store.ActivityFilter{Models: []string{"m"}}})
 	if err != nil {
 		t.Fatalf("model ActivityStats: %v", err)
 	}
-	if modelStats.TotalRequests != 5 {
-		t.Fatalf("model total requests after prune = %d, want 5", modelStats.TotalRequests)
+	if modelStats.TotalRequests != 2 {
+		t.Fatalf("model total requests after prune = %d, want 2", modelStats.TotalRequests)
 	}
 }
 
@@ -413,7 +507,7 @@ func TestStore_NewFilePersistsActivity(t *testing.T) {
 	if page.Total != 1 || len(page.Data) != 1 || page.Data[0].Model != "m" {
 		t.Fatalf("page = %+v", page)
 	}
-	stats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{Model: "m"})
+	stats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{ActivityFilter: store.ActivityFilter{Models: []string{"m"}}})
 	if err != nil {
 		t.Fatalf("ActivityStats: %v", err)
 	}

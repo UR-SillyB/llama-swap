@@ -454,9 +454,14 @@ export async function refreshPeer(peerID: string): Promise<PeerStatus> {
   return await response.json() as PeerStatus;
 }
 
-export async function getActivityStats(model?: string): Promise<ActivityStatsData> {
+/**
+ * getActivityStats fetches the dashboard aggregates. `filters` narrows them to
+ * the same rows the activity table shows, so the cards and the table always
+ * agree; it is omitted on pages that intentionally show fleet-wide totals.
+ */
+export async function getActivityStats(filters?: ActivityFilters): Promise<ActivityStatsData> {
   const query = new URLSearchParams();
-  if (model) query.set("model", model);
+  if (filters) appendActivityFilters(query, filters);
   const url = query.size > 0 ? `/api/metrics/stats?${query}` : "/api/metrics/stats";
 
   const response = await fetch(apiUrl(url));

@@ -294,6 +294,9 @@ func (mp *metricsMonitor) newEntry(modelID string, task hint.Task, r *http.Reque
 		tm.QueueMs = h.QueueMs
 		tm.ColdLoad = h.ColdLoad
 		upstream = h.Upstream
+		// TtftMs is computed from the middleware start, which includes this
+		// wait; hand it over so the wait can come back out.
+		recorder.setQueueMs(h.QueueMs)
 	}
 
 	if ctxData, ok := swaputil.ReadContext(r.Context()); ok && len(ctxData.Metadata) > 0 {
@@ -544,6 +547,12 @@ type responseBodyCopier struct {
 	firstByteUnixNano    atomic.Int64
 	firstContentUnixNano atomic.Int64
 
+	// queueMs is the time spent queued or model-loading before the upstream
+	// proxy began, copied from the request hint once dispatch has finished.
+	// TtftMs subtracts it so a cold load or a queue wait does not distort
+	// TTFT and the speed estimates derived from it.
+	queueMs atomic.Int64
+
 	// realtime, when set, taps the connection Hijack hands out so a
 	// /v1/realtime websocket can be tallied. See realtime.go.
 	realtime *realtimeSession
@@ -575,23 +584,92 @@ func (w *responseBodyCopier) Write(b []byte) (int, error) {
 		w.firstByteUnixNano.CompareAndSwap(0, nowNano)
 		if w.firstContentUnixNano.Load() == 0 &&
 			strings.Contains(strings.ToLower(w.Header().Get("Content-Type")), "text/event-stream") &&
-			looksLikeTokenChunk(b) {
+			hasTokenContent(b) {
 			w.firstContentUnixNano.CompareAndSwap(0, nowNano)
 		}
 	}
 	return w.tee.Write(b)
 }
 
-func looksLikeTokenChunk(b []byte) bool {
-	return bytes.Contains(b, []byte(`"delta"`)) ||
-		bytes.Contains(b, []byte(`"content"`)) ||
-		bytes.Contains(b, []byte(`"text"`)) ||
-		bytes.Contains(b, []byte(`"choices"`)) ||
-		bytes.Contains(b, []byte(`"completion"`))
+// setQueueMs records the dispatch-side wait so TtftMs can exclude it. It is
+// called once the router has published its hint, before the body is parsed.
+func (w *responseBodyCopier) setQueueMs(ms int) {
+	if ms < 0 {
+		ms = 0
+	}
+	w.queueMs.Store(int64(ms))
 }
 
-// TtftMs returns measured time-to-first-token (or first byte) in milliseconds
-// for successful responses, or -1 if no response body was written.
+// hasTokenContent reports whether a streamed write carries generated text.
+// A chunk that only announces the role (`{"delta":{"role":"assistant",
+// "content":""}}`, which vLLM and others send first) does not count: treating
+// it as the first token would credit prefill time to decode speed. It covers
+// OpenAI chat/completions content plus reasoning/thinking fields, non-empty
+// tool-call argument deltas, Anthropic content_block_delta text and thinking,
+// and the OpenAI Responses API string "delta" events.
+func hasTokenContent(b []byte) bool {
+	if bytes.Contains(b, []byte(`"content":"`)) ||
+		bytes.Contains(b, []byte(`"text":"`)) ||
+		bytes.Contains(b, []byte(`"completion":"`)) {
+		// A quote immediately after the closing quote means an empty string.
+		for _, key := range []string{`"content":"`, `"text":"`, `"completion":"`} {
+			for _, at := range indexesOf(b, []byte(key)) {
+				end := at + len(key)
+				if end < len(b) && b[end] != '"' {
+					return true
+				}
+			}
+		}
+	}
+	// JSON field order varies (and the delta may be an object holding text),
+	// so parse the SSE data lines. This runs only until the first token, so
+	// the cost is bounded to the head of the stream.
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		payload := bytes.TrimSpace(line[len("data:"):])
+		if !gjson.ValidBytes(payload) {
+			continue
+		}
+		for _, path := range []string{
+			"choices.0.delta.content",
+			"choices.0.delta.reasoning",
+			"choices.0.delta.reasoning_content",
+			"choices.0.delta.tool_calls.0.function.arguments",
+			"choices.0.text",
+			"delta.text",
+			"delta.content",
+			"delta.thinking",
+			// OpenAI Responses API events (response.output_text.delta and the
+			// reasoning variants) carry the generated text as a plain string.
+			"delta",
+		} {
+			if v := gjson.GetBytes(payload, path); v.Type == gjson.String && v.Str != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func indexesOf(haystack, needle []byte) []int {
+	var out []int
+	for off := 0; ; {
+		i := bytes.Index(haystack[off:], needle)
+		if i < 0 {
+			return out
+		}
+		out = append(out, off+i)
+		off += i + len(needle)
+	}
+}
+
+// TtftMs returns measured time-to-first-token in milliseconds for successful
+// responses, or -1 if no generated content was observed. Queue and model-load
+// time (see setQueueMs) is excluded: it is not upstream inference latency, and
+// leaving it in makes one cold load dominate TTFT and any speed derived from it.
 func (w *responseBodyCopier) TtftMs() int {
 	if w.status != http.StatusOK {
 		return -1
@@ -603,7 +681,7 @@ func (w *responseBodyCopier) TtftMs() int {
 	if ts == 0 {
 		return -1
 	}
-	ms := int((ts - w.start.UnixNano()) / int64(time.Millisecond))
+	ms := int((ts-w.start.UnixNano())/int64(time.Millisecond)) - int(w.queueMs.Load())
 	return max(1, ms)
 }
 
@@ -615,16 +693,27 @@ func applyFallbackSpeed(tm *ActivityLogEntry, contentType string) {
 	}
 	isStream := strings.Contains(strings.ToLower(contentType), "text/event-stream")
 	if tm.Tokens.TokensPerSecond <= 0 && tm.Tokens.OutputTokens > 0 && tm.DurationMs > 0 {
-		if isStream && tm.TtftMs > 0 && tm.DurationMs > tm.TtftMs {
-			tm.Tokens.TokensPerSecond = float64(tm.Tokens.OutputTokens) / (float64(tm.DurationMs-tm.TtftMs) / 1000.0)
-		} else {
-			tm.Tokens.TokensPerSecond = float64(tm.Tokens.OutputTokens) / (float64(tm.DurationMs) / 1000.0)
+		// Wall time includes queue and cold-load time, which is not decode:
+		// leaving it in divides by seconds the GPU never generated in.
+		generating := tm.DurationMs - tm.QueueMs
+		if isStream && tm.TtftMs > 0 {
+			// TtftMs already excludes the queue, so it subtracts directly from
+			// the queue-free window: what remains is prefill + first token out.
+			generating -= tm.TtftMs
+		}
+		if generating > 0 {
+			tm.Tokens.TokensPerSecond = float64(tm.Tokens.OutputTokens) / (float64(generating) / 1000.0)
+			// Non-stream estimates still fold prefill into the window (there
+			// is no first-token break to split it); flag the row so
+			// aggregates can report what share of speeds is estimated.
+			tm.SpeedEstimated = true
 		}
 	}
 	if tm.Tokens.PromptPerSecond <= 0 && tm.Tokens.InputTokens > 0 && tm.TtftMs > 0 && isStream {
 		uncached := tm.Tokens.InputTokens - max(tm.Tokens.CachedTokens, 0)
 		if uncached > 0 {
 			tm.Tokens.PromptPerSecond = float64(uncached) / (float64(tm.TtftMs) / 1000.0)
+			tm.SpeedEstimated = true
 		}
 	}
 }

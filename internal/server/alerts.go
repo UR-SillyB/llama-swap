@@ -249,8 +249,10 @@ func (s *Server) compute5mErrorRate(ctx context.Context) float64 {
 	}
 	now := time.Now().UTC()
 	stats, err := s.store.Activity().Stats(ctx, store.ActivityStatsQuery{
-		Start: now.Add(-5 * time.Minute),
-		End:   now,
+		ActivityFilter: store.ActivityFilter{
+			Start: now.Add(-5 * time.Minute),
+			End:   now,
+		},
 	})
 	if err != nil || stats.TotalRequests <= 0 {
 		return 0

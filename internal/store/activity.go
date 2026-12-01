@@ -49,6 +49,11 @@ type ActivityLogEntry struct {
 	TtftMs          int          `json:"ttft_ms"`
 	QueueMs         int          `json:"queue_ms"`
 	ColdLoad        bool         `json:"cold_load"`
+	// SpeedEstimated marks a row whose rates llama-swap derived from
+	// wall-clock timing because the upstream reported none. Estimates carry
+	// their measurement error into every average, so aggregates and the
+	// dashboard can separate them from rates the server measured.
+	SpeedEstimated bool `json:"speed_estimated"`
 	// CaptureID names this row's request/response capture, or is empty
 	// when none was taken. A set CaptureID does not guarantee the capture
 	// still exists: captures are pruned by size. HasCapture reports that.
@@ -158,25 +163,37 @@ func TotalPages(total, limit int) int {
 	return int(math.Ceil(float64(total) / float64(limit)))
 }
 
-// ActivityStatsQuery narrows a Stats call. An empty Model matches all models.
+// ActivityStatsQuery narrows a Stats call. It takes the same filter as the
+// activity list so the dashboard totals always describe the rows the table
+// shows; an empty filter matches every row.
 type ActivityStatsQuery struct {
-	Model string
-	Start time.Time
-	End   time.Time
+	ActivityFilter
 }
 
 // ActivityStats are aggregate totals and speed histograms over activity rows.
+//
+// AvgTokensPerSecond and AvgPromptPerSecond are token-weighted: total tokens
+// over total generation or prefill time, so one long request counts for what
+// it contributed instead of the same share as a one-token reply. The
+// per-request averages those weights replace were dominated by short requests,
+// whose rates are both extreme and noisy.
 type ActivityStats struct {
-	TotalRequests       int            `json:"total_requests"`
-	SuccessRequests     int            `json:"success_requests"`
-	ErrorRequests       int            `json:"error_requests"`
-	TotalInputTokens    int            `json:"total_input_tokens"`
-	TotalOutputTokens   int            `json:"total_output_tokens"`
-	TotalCacheTokens    int            `json:"total_cache_tokens"`
-	AvgPromptPerSecond  float64        `json:"avg_prompt_per_second"`
-	AvgTokensPerSecond  float64        `json:"avg_tokens_per_second"`
-	AvgTtftMs           float64        `json:"avg_ttft_ms"`
-	AvgDurationMs       float64        `json:"avg_duration_ms"`
+	TotalRequests      int     `json:"total_requests"`
+	SuccessRequests    int     `json:"success_requests"`
+	ErrorRequests      int     `json:"error_requests"`
+	TotalInputTokens   int     `json:"total_input_tokens"`
+	TotalOutputTokens  int     `json:"total_output_tokens"`
+	TotalCacheTokens   int     `json:"total_cache_tokens"`
+	AvgPromptPerSecond float64 `json:"avg_prompt_per_second"`
+	AvgTokensPerSecond float64 `json:"avg_tokens_per_second"`
+	AvgTtftMs          float64 `json:"avg_ttft_ms"`
+	AvgDurationMs      float64 `json:"avg_duration_ms"`
+	P50TokensPerSecond float64 `json:"p50_tokens_per_second"`
+	P95TokensPerSecond float64 `json:"p95_tokens_per_second"`
+	P50TtftMs          float64 `json:"p50_ttft_ms"`
+	// EstimatedRequests counts rows whose speeds llama-swap derived from
+	// wall-clock timing because the upstream reported none.
+	EstimatedRequests   int            `json:"estimated_requests"`
 	PromptHistogram     *HistogramData `json:"prompt_histogram"`
 	GenerationHistogram *HistogramData `json:"gen_histogram"`
 	TtftHistogram       *HistogramData `json:"ttft_histogram"`
@@ -240,19 +257,38 @@ type ActivityInspectReport struct {
 
 // HistogramData is a binned distribution with percentile summaries.
 type HistogramData struct {
-	Bins    []int   `json:"bins"`
+	// Bins counts values per bucket, spanning Min..Max.
+	Bins []int `json:"bins"`
+	// Min and Max are the ends of the binned range — the true extremes, or
+	// the p1/p99 window when the distribution was clipped (see NewHistogram).
 	Min     float64 `json:"min"`
 	Max     float64 `json:"max"`
 	BinSize float64 `json:"binSize"`
 	P50     float64 `json:"p50"`
 	P95     float64 `json:"p95"`
 	P99     float64 `json:"p99"`
+	// OutLow and OutHigh count values pushed into the first and last bucket
+	// because they fall outside a clipped range. A chart labels those two
+	// buckets "<" and ">" so the clipping is visible, not silent.
+	OutLow  int `json:"out_low"`
+	OutHigh int `json:"out_high"`
 }
+
+// histogramClipMinLen is how many values a sample needs before NewHistogram
+// bins over the p1..p99 range. Small samples are binned over their full range
+// as-is: with a handful of values every value is needed to place the bars.
+const histogramClipMinLen = 20
 
 // NewHistogram bins values into between 5 and 20 equal-width buckets (Sturges'
 // rule) and computes the p50/p95/p99 percentiles. It returns nil for no
 // values, and a single bucket with a zero BinSize when every value is equal.
 // The input is not modified.
+//
+// Samples of at least histogramClipMinLen values are binned over p1..p99
+// instead of min..max: one 2000-token/s outlier otherwise stretches the axis
+// until every ordinary request collapses into the first bucket, and the
+// distribution reads as "all in the low bucket". Clipped values are counted in
+// the end buckets and reported in OutLow/OutHigh.
 func NewHistogram(values []float64) *HistogramData {
 	if len(values) == 0 {
 		return nil
@@ -283,23 +319,65 @@ func NewHistogram(values []float64) *HistogramData {
 	const maxBins = 20
 	sturges := int(math.Ceil(math.Log2(float64(len(values))))) + 1
 	binCount := min(maxBins, max(minBins, sturges))
-	binSize := (maxVal - minVal) / float64(binCount)
+
+	lo, hi := histogramRange(sorted)
+	binSize := (hi - lo) / float64(binCount)
 
 	bins := make([]int, binCount)
+	var outLow, outHigh int
 	for _, value := range values {
-		idx := min(int(math.Floor((value-minVal)/binSize)), binCount-1)
-		bins[idx]++
+		switch {
+		case value < lo:
+			bins[0]++
+			outLow++
+		case value > hi:
+			bins[binCount-1]++
+			outHigh++
+		default:
+			idx := min(int(math.Floor((value-lo)/binSize)), binCount-1)
+			bins[idx]++
+		}
 	}
 
 	return &HistogramData{
 		Bins:    bins,
-		Min:     minVal,
-		Max:     maxVal,
+		Min:     lo,
+		Max:     hi,
 		BinSize: binSize,
 		P50:     p50,
 		P95:     p95,
 		P99:     p99,
+		OutLow:  outLow,
+		OutHigh: outHigh,
 	}
+}
+
+// histogramRange returns the value range NewHistogram bins over. Large
+// samples use their p1 and p99 *data points* rather than min and max, so an
+// outlier cannot stretch the axis. The rank-position value is used instead of
+// an interpolated percentile because interpolation overshoots into a sparse
+// tail — on a 102-value sample the interpolated p99 can land within 1% of the
+// maximum, clipping nothing.
+func histogramRange(sorted []float64) (lo, hi float64) {
+	lo, hi = sorted[0], sorted[len(sorted)-1]
+	if len(sorted) < histogramClipMinLen {
+		return lo, hi
+	}
+	// indexForRank rounds the p-th percentile's rank to the nearest element.
+	indexForRank := func(p float64) int {
+		rank := (p / 100) * float64(len(sorted)-1)
+		return min(len(sorted)-1, max(0, int(math.Round(rank))))
+	}
+	if low := sorted[indexForRank(1)]; low > lo {
+		lo = low
+	}
+	if high := sorted[indexForRank(99)]; high < hi {
+		hi = high
+	}
+	if hi <= lo {
+		return sorted[0], sorted[len(sorted)-1]
+	}
+	return lo, hi
 }
 
 // percentile linearly interpolates the p-th percentile of sorted values.

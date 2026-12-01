@@ -4,7 +4,7 @@ summary: Use logs, metrics, captures and the Activity view to diagnose requests 
 category: guides
 tags: [operations, logs, metrics, activity, captures, stdout, http, realtime, websocket]
 config_keys: [logLevel, logToStdout, metricsMaxInMemory, captureBuffer, store.path, store.persistCaptures]
-updated: 2026-11-03
+updated: 2026-12-01
 ---
 
 # Observability, storage and Activity
@@ -34,6 +34,34 @@ stays unknown. `hipfire.tok_s` includes prefill time and is not used as a decode
 fallback. `tau` and `cycles` are not draft/accepted token counters, so those
 columns stay unknown too. Hipfire's model listing does not report context
 length or tool/vision capabilities; configure those manually when needed.
+
+## How speeds and TTFT are measured
+
+llama-swap prefers the rates an upstream reports. llama-server, vLLM, oMLX,
+TabbyAPI, Hipfire and TensorFold report their own, so those rows are the
+server's measurement. OpenAI-compatible and Anthropic-style servers report no
+rates at all; for those, llama-swap derives them from wall-clock timing and
+marks the row `speed_estimated`. The Activity dashboard's summary line shows how
+many rows are estimated, because estimates carry more error than measured rates.
+
+Two things are deliberately excluded from the derived numbers:
+
+- **Queue and cold-load time.** A request that waited 20s for a model swap did
+  not spend it generating. `queue_ms` stays on the row so the wait is visible,
+  but it comes out of `ttft_ms`, out of the decode window, and out of the
+  slow-request test (a swap should not flag an ordinary request as slow).
+- **Prompt processing, for streaming rows.** The first token's arrival splits
+  prefill from decode, so decode speed divides by generation time only. A chunk
+  that only announces the role (`{"delta":{"content":""}}`, which some servers
+  send first) does not count as the first token. Non-streaming rows have no such
+  marker, so their decode estimate still includes prefill and is always flagged
+  as estimated.
+
+The summary cards use a token-weighted rate — total tokens over total
+generation time — not the mean of per-request rates. A plain mean let a
+two-token reply at 400 tok/s outvote a long generation at 40 tok/s and report a
+speed no request actually ran at. P50 and P95 are shown alongside it, and the
+speed histograms bin over p1..p99 so one outlier cannot flatten the distribution.
 
 ## Log streams
 

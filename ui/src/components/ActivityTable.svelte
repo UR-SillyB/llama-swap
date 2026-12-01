@@ -45,10 +45,11 @@
   import ModelLink from "./activity-table/ModelLink.svelte";
   import MiddleEllipsis from "./activity-table/MiddleEllipsis.svelte";
   import SourceCell from "./activity-table/SourceCell.svelte";
+  import SpeedCell from "./activity-table/SpeedCell.svelte";
   import ExportDialog from "./activity-table/ExportDialog.svelte";
   import { buildActivityMarkdown, formatDrafted } from "../lib/activityExport";
   import { elementToPngBlob } from "../lib/tableImage";
-  import { formatDuration, formatSpeed, formatRelativeTime } from "../lib/format";
+  import { formatDuration, formatRelativeTime } from "../lib/format";
   import { formatBytes, liveElapsedMs, requestHeader, sessionID } from "../lib/inflight";
 
   interface Props {
@@ -472,13 +473,21 @@
         id: "prompt_speed",
         accessorFn: (row) => row.tokens.prompt_per_second,
         header: "预填充",
-        cell: ({ row }) => formatSpeed(row.original.tokens.prompt_per_second),
+        cell: ({ row }) =>
+          renderComponent(SpeedCell, {
+            speed: row.original.tokens.prompt_per_second,
+            estimated: row.original.speed_estimated,
+          }),
       },
       {
         id: "gen_speed",
         accessorFn: (row) => row.tokens.tokens_per_second,
         header: "解码",
-        cell: ({ row }) => formatSpeed(row.original.tokens.tokens_per_second),
+        cell: ({ row }) =>
+          renderComponent(SpeedCell, {
+            speed: row.original.tokens.tokens_per_second,
+            estimated: row.original.speed_estimated,
+          }),
       },
       {
         id: "ttft",

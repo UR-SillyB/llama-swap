@@ -344,24 +344,16 @@ func (s *Server) handleAPIActivity(w http.ResponseWriter, r *http.Request) {
 
 // handleAPIActivityStats serves aggregate activity statistics and histograms.
 func (s *Server) handleAPIActivityStats(w http.ResponseWriter, r *http.Request) {
-	start, err := parseActivityTime(r, "start")
+	// The dashboard cards must describe the same rows the table and the
+	// inspect panel show, so stats accept the activity filter set rather than
+	// only model and date. Paging and sorting are irrelevant to aggregates.
+	listQuery, err := parseActivityQuery(r)
 	if err != nil {
 		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
-		return
-	}
-	end, err := parseActivityTime(r, "end")
-	if err != nil {
-		swaputil.SendResponse(w, r, http.StatusBadRequest, err.Error())
-		return
-	}
-	if !start.IsZero() && !end.IsZero() && start.After(end) {
-		swaputil.SendResponse(w, r, http.StatusBadRequest, "start must be before end")
 		return
 	}
 	stats, err := s.store.Activity().Stats(r.Context(), store.ActivityStatsQuery{
-		Model: strings.TrimSpace(r.URL.Query().Get("model")),
-		Start: start,
-		End:   end,
+		ActivityFilter: listQuery.ActivityFilter,
 	})
 	if err != nil {
 		swaputil.SendResponse(w, r, http.StatusInternalServerError, "failed to get activity stats")
@@ -444,7 +436,8 @@ func (s *Server) handleAPIActivityExport(w http.ResponseWriter, r *http.Request)
 		_ = cw.Write([]string{
 			"id", "timestamp", "src", "model", "task", "route", "peer_id",
 			"req_path", "status", "input_tokens", "cached_tokens", "output_tokens",
-			"prompt_per_second", "tokens_per_second", "ttft_ms", "duration_ms", "error_msg",
+			"prompt_per_second", "tokens_per_second", "ttft_ms", "duration_ms",
+			"queue_ms", "cold_load", "speed_estimated", "error_msg",
 		})
 		for _, e := range page.Data {
 			_ = cw.Write([]string{
@@ -464,6 +457,9 @@ func (s *Server) handleAPIActivityExport(w http.ResponseWriter, r *http.Request)
 				strconv.FormatFloat(e.Tokens.TokensPerSecond, 'f', 2, 64),
 				strconv.Itoa(e.TtftMs),
 				strconv.Itoa(e.DurationMs),
+				strconv.Itoa(e.QueueMs),
+				strconv.FormatBool(e.ColdLoad),
+				strconv.FormatBool(e.SpeedEstimated),
 				e.ErrorMsg,
 			})
 		}

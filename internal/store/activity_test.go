@@ -124,3 +124,61 @@ func TestActivity_NewHistogram(t *testing.T) {
 		t.Fatalf("input was modified: %v", values)
 	}
 }
+
+// A large sample is binned over p1..p99, not min..max: one extreme outlier
+// must not stretch the axis until every ordinary value collapses into the
+// first bucket. Clipped values land in the end buckets and are reported.
+func TestActivity_NewHistogramClipsOutliers(t *testing.T) {
+	values := make([]float64, 0, 102)
+	for i := 0; i < 100; i++ {
+		values = append(values, float64(40+i)) // a tight band from 40..139
+	}
+	values = append(values, 0.1, 5000) // a slow and a fast outlier
+
+	h := NewHistogram(values)
+	if h == nil {
+		t.Fatal("nil histogram")
+	}
+	// The binned range sits on the bulk, far short of the true extremes.
+	if h.Max > 200 {
+		t.Fatalf("clipped Max = %v, expected near the bulk, not 5000", h.Max)
+	}
+	if h.Min < 30 {
+		t.Fatalf("clipped Min = %v, expected near the bulk, not 0.1", h.Min)
+	}
+	if h.OutHigh != 1 {
+		t.Fatalf("fast outlier count in OutHigh = %d, want 1: %+v", h.OutHigh, h)
+	}
+	if h.OutLow != 1 {
+		t.Fatalf("slow outlier count in OutLow = %d, want 1: %+v", h.OutLow, h)
+	}
+	// The bulk is spread across several buckets, not stacked in one.
+	filled := 0
+	total := 0
+	for _, n := range h.Bins {
+		if n > 0 {
+			filled++
+		}
+		total += n
+	}
+	if filled < 3 {
+		t.Fatalf("only %d buckets filled; clipping failed to spread the bulk: %v", filled, h.Bins)
+	}
+	if total != len(values) {
+		t.Fatalf("bins hold %d values, want %d", total, len(values))
+	}
+}
+
+// A small sample is binned over its full range so no value is hidden.
+func TestActivity_NewHistogramSmallSampleNotClipped(t *testing.T) {
+	h := NewHistogram([]float64{5, 10, 15, 20, 25})
+	if h == nil {
+		t.Fatal("nil histogram")
+	}
+	if h.Min != 5 || h.Max != 25 {
+		t.Fatalf("small sample should keep its full range: min %v max %v", h.Min, h.Max)
+	}
+	if h.OutLow != 0 || h.OutHigh != 0 {
+		t.Fatalf("small sample reported clipping: out_low %v out_high %v", h.OutLow, h.OutHigh)
+	}
+}
