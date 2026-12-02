@@ -1,5 +1,16 @@
-import { describe, it, expect } from "vitest";
-import { renderMarkdown, escapeHtml, splitCompleteBlocks, closePendingBlock, normalizeLatexDelimiters, renderStreamingMarkdown, createStreamingCache } from "./markdown";
+import { beforeAll, describe, it, expect } from "vitest";
+import {
+  renderMarkdown,
+  escapeHtml,
+  splitCompleteBlocks,
+  closePendingBlock,
+  normalizeLatexDelimiters,
+  renderStreamingMarkdown,
+  createStreamingCache,
+  markdownEnhancementRevision,
+  prepareMarkdownMath,
+  isMarkdownMathReady,
+} from "./markdown";
 
 describe("renderMarkdown", () => {
   describe("basic markdown", () => {
@@ -37,7 +48,48 @@ describe("renderMarkdown", () => {
     });
   });
 
+  describe("on-demand math enhancement", () => {
+    it("renders cold non-math content without requiring math readiness", () => {
+      expect(isMarkdownMathReady()).toBe(false);
+      const result = renderMarkdown(
+        "Costs \\$5 and `$x$`.\n\n```bash\necho $HOME $USER $$\n```",
+      );
+      expect(result).toContain("Costs $5");
+      expect(result).toContain("hljs");
+      expect(result).not.toContain("katex");
+      expect(isMarkdownMathReady()).toBe(false);
+    });
+
+    it("shares readiness and invalidates identical cached math after loading", async () => {
+      expect(isMarkdownMathReady()).toBe(false);
+      let revision = 0;
+      const unsubscribe = markdownEnhancementRevision.subscribe((value) => {
+        revision = value;
+      });
+      const cache = createStreamingCache();
+      const source = "$x = 1$\n\nNext";
+      const cold = renderStreamingMarkdown(source, cache);
+      const coldId = cold.blocks[0].id;
+      expect(cold.blocks[0].html).not.toContain("katex");
+
+      const loading = prepareMarkdownMath();
+      expect(prepareMarkdownMath()).toBe(loading);
+      const revisionBeforeLoad = revision;
+      await loading;
+      unsubscribe();
+
+      expect(isMarkdownMathReady()).toBe(true);
+      expect(revision).toBeGreaterThan(revisionBeforeLoad);
+      const enhanced = renderStreamingMarkdown(source, cache);
+      expect(enhanced.blocks).toHaveLength(1);
+      expect(enhanced.blocks[0].id).not.toBe(coldId);
+      expect(enhanced.blocks[0].html).toContain("katex");
+      expect(cache.completeKey).toBe("$x = 1$\n");
+    });
+  });
+
   describe("KaTeX math rendering", () => {
+    beforeAll(prepareMarkdownMath);
     it("renders inline math with $...$ syntax", () => {
       const result = renderMarkdown("The equation $E = mc^2$ is famous.");
       // KaTeX should convert this to HTML with katex class

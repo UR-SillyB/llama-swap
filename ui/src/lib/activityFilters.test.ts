@@ -3,8 +3,10 @@ import {
   activeFilterCount,
   appendActivityFilters,
   emptyActivityFilters,
+  filtersFromQuery,
   hasActiveFilters,
   normalizeActivityFilters,
+  queryPatchFromFilters,
   type ActivityFilters,
 } from "./activityFilters";
 
@@ -43,14 +45,22 @@ describe("appendActivityFilters", () => {
     }
   });
 
-  it("never writes a model param", () => {
+  it("never writes a model param while the model pin is unset", () => {
     expect(paramsFor(build({ minID: "2" })).has("model")).toBe(false);
+  });
+
+  it("writes the model pin and src prefix", () => {
+    const query = paramsFor(build({ model: "fake-fast", src: "tc:" }));
+    expect(query.get("model")).toBe("fake-fast");
+    expect(query.get("src_prefix")).toBe("tc:");
   });
 
   it("combines every filter dimension", () => {
     expect(
       paramsFor(
         build({
+          model: "m1",
+          src: "tc:",
           minID: "2",
           maxID: "9",
           status: "error",
@@ -61,7 +71,53 @@ describe("appendActivityFilters", () => {
           hasCapture: "true",
         })
       ).toString()
-    ).toBe("min_id=2&max_id=9&status=error&task=chat&q=qwen&min_duration_ms=5000&max_tps=8.5&has_capture=true");
+    ).toBe(
+      "model=m1&src_prefix=tc%3A&min_id=2&max_id=9&status=error&task=chat&q=qwen&min_duration_ms=5000&max_tps=8.5&has_capture=true"
+    );
+  });
+});
+
+describe("filtersFromQuery", () => {
+  it("keeps the stored filters when the query is empty", () => {
+    const base = build({ minID: "3", status: "error" });
+    expect(filtersFromQuery(new URLSearchParams(), base)).toEqual(base);
+  });
+
+  it("lets URL values override the stored filters", () => {
+    const next = filtersFromQuery(
+      new URLSearchParams("model=fake-fast&status=error&src=tc:"),
+      build({ status: "2xx", minID: "7" })
+    );
+    expect(next).toEqual(build({ model: "fake-fast", status: "error", src: "tc:", minID: "7" }));
+  });
+
+  it("clears a dimension when the parameter is present but empty", () => {
+    const next = filtersFromQuery(new URLSearchParams("model=&status=error"), build({ model: "m1" }));
+    expect(next.model).toBe("");
+    expect(next.status).toBe("error");
+  });
+
+  it("ignores parameters the page does not own", () => {
+    const base = build({ minID: "3" });
+    expect(filtersFromQuery(new URLSearchParams("minID=9&tab=activity"), base)).toEqual(base);
+  });
+});
+
+describe("queryPatchFromFilters", () => {
+  it("maps set values and nulls out empty ones", () => {
+    expect(queryPatchFromFilters(build({ model: "m1", status: "error" }))).toEqual({
+      model: "m1",
+      status: "error",
+      src: null,
+    });
+  });
+
+  it("nulls every owned key for empty filters", () => {
+    expect(queryPatchFromFilters(emptyActivityFilters())).toEqual({
+      model: null,
+      status: null,
+      src: null,
+    });
   });
 });
 

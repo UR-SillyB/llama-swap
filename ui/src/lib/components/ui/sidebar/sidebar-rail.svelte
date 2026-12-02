@@ -81,7 +81,7 @@
 	bind:this={ref}
 	data-sidebar="rail"
 	data-slot="sidebar-rail"
-	aria-label="Resize or toggle sidebar"
+	aria-label="调整宽度或折叠侧边栏"
 	tabindex={-1}
 	onpointerdown={handlePointerDown}
 	onclick={handleClick}

@@ -126,7 +126,7 @@
 
   <!-- Empty state for no models configured -->
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先在配置中添加支持语音转写的模型。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先在配置中添加支持语音转写的模型。" />
   {:else}
     <!-- File upload / Result display area -->
     <div class="flex-1 overflow-auto mb-4 flex items-center justify-center bg-background border border-border rounded-md">
@@ -136,7 +136,7 @@
           <p>正在转写音频...</p>
         </div>
       {:else if $error}
-        <div class="text-center text-red-500 p-4">
+        <div class="text-center text-destructive p-4">
           <p class="font-medium">错误</p>
           <p class="text-sm mt-1">{$error}</p>
         </div>

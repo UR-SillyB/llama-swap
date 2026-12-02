@@ -1,21 +1,18 @@
 <script lang="ts">
   import DocsInterface from "../components/playground/DocsInterface.svelte";
-  import * as Card from "$lib/components/ui/card/index.js";
+  import { PageContainer, PageHeader } from "../components/kit/index.js";
   import { refreshPlaygroundModels } from "$lib/hooks/playground-models.svelte";
 
   /**
-   * Help: ask llama-swap's own documentation a question.
-   *
-   * It was a Playground tab until it became its own page. The Playground is
-   * for trying a model out; this is for finding out how something works, which
-   * is what someone reaching for "Help" is after -- and it is one click from
-   * the bottom of the sidebar rather than three tabs deep.
+   * Help shares the playground's workbench frame, but keeps the documentation
+   * assistant's content and interaction model unchanged.
    */
   refreshPlaygroundModels();
 </script>
 
-<Card.Root class="flex h-full flex-col gap-0 overflow-hidden p-4">
-  <div class="relative flex-1 overflow-hidden">
+<PageContainer layout="workbench">
+  <PageHeader title="帮助" compact />
+  <div class="min-h-0 flex-1 px-4 pb-4 pt-4 sm:px-6 sm:pb-6">
     <DocsInterface />
   </div>
-</Card.Root>
+</PageContainer>

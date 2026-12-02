@@ -7,6 +7,8 @@
 			variant: {
 				default: "cn-tabs-list-variant-default bg-muted/80 border border-border/50",
 				line: "cn-tabs-list-variant-line gap-1 border-b border-border/80 bg-transparent pb-0",
+				// alias of "line" so PageHeader can ask for underline tabs by name
+				underline: "cn-tabs-list-variant-underline gap-1 border-b border-border/80 bg-transparent pb-0",
 			},
 		},
 		defaultVariants: {
@@ -31,10 +33,11 @@
 	} = $props();
 </script>
 
+<!-- "underline" reuses the line styling; triggers key off data-variant=line -->
 <TabsPrimitive.List
 	bind:ref
 	data-slot="tabs-list"
-	data-variant={variant}
+	data-variant={variant === "underline" ? "line" : variant}
 	class={cn(tabsListVariants({ variant }), className)}
 	{...restProps}
 />

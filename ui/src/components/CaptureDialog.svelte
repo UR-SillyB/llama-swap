@@ -1,8 +1,13 @@
 <script lang="ts">
-  import type { ActivityLogEntry, ReqRespCapture } from "../lib/types";
+  import type { ActivityLogEntry, Model, ReqRespCapture } from "../lib/types";
+  import { push } from "svelte-spa-router";
+  import { link } from "svelte-spa-router";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
+  import { CopyButton, ModelStateBadge } from "./kit/index.js";
+  import { models } from "../stores/api";
+  import { httpStatusTone, type Tone } from "../lib/status";
   import { copyText } from "../lib/clipboard";
   import {
     formatAbsoluteTime,
@@ -18,9 +23,11 @@
     activity?: ActivityLogEntry | null;
     open: boolean;
     onclose: () => void;
+    /** Overrides the default jump to the globally filtered activity page. */
+    onfiltermodel?: (model: string) => void;
   }
 
-  let { capture, activity = null, open, onclose }: Props = $props();
+  let { capture, activity = null, open, onclose, onfiltermodel }: Props = $props();
 
   // The clipboard fallback used on plain http has to live inside the dialog;
   // see copyText.
@@ -232,10 +239,61 @@
   });
 
   function statusClass(code: number): string {
-    if (code >= 500) return "text-destructive";
-    if (code >= 400) return "text-yellow-500";
-    if (code >= 200 && code < 300) return "text-green-600 dark:text-green-400";
-    return "";
+    const tone = httpStatusTone(code);
+    const classes: Record<Tone, string> = {
+      neutral: "text-muted-foreground",
+      brand: "text-primary",
+      success: "text-success-fg",
+      warning: "text-warning-fg",
+      destructive: "text-destructive-fg",
+      info: "text-info-fg",
+    };
+    return classes[tone];
+  }
+
+  let headerModel = $derived<Model | null>(
+    activity?.model
+      ? $models.find((model) => model.id === activity.model) ?? {
+          id: activity.model,
+          state: "unknown",
+          name: activity.model,
+          description: "",
+          unlisted: false,
+          peerID: "",
+        }
+      : null
+  );
+  let modelHref = $derived(activity?.model ? `/models/${encodeURIComponent(activity.model)}` : "");
+
+  function shellQuote(value: string): string {
+    return `'${value.replaceAll("'", `'\\''`)}'`;
+  }
+
+  let curlCommand = $derived.by(() => {
+    if (!capture) return "";
+    const body = requestBodyRaw;
+    const method = body ? "POST" : "GET";
+    const url = new URL(capture.req_path || "/", window.location.origin).toString();
+    const lines = [`curl -X ${method} ${shellQuote(url)}`];
+    for (const [key, value] of reqHeaders) {
+      lines.push(`  -H ${shellQuote(`${key}: ${value}`)}`);
+    }
+    if (body) lines.push(`  --data-raw ${shellQuote(body)}`);
+    return lines.join(" \\\n");
+  });
+
+  function closeThenNavigate(): void {
+    // Router navigation must happen after closing so the dialog's focus trap
+    // and overlay never survive into the destination page.
+    onclose();
+  }
+
+  function filterThisModel(): void {
+    const model = activity?.model;
+    if (!model) return;
+    onclose();
+    if (onfiltermodel) onfiltermodel(model);
+    else void push(`/activity?model=${encodeURIComponent(model)}`);
   }
 </script>
 
@@ -277,7 +335,7 @@
       {#snippet field(label: string, value: string, valueClass = "")}
         <div class="min-w-0">
           <div
-            class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+            class="text-xs font-medium text-muted-foreground"
           >
             {label}
           </div>
@@ -286,10 +344,25 @@
       {/snippet}
 
       <Dialog.Header class="border-b border-border px-4 py-3">
-        <Dialog.Title class="text-lg font-bold">
-          抓包 #{capture.id}{#if capture.req_path}
-            <span class="font-mono text-base font-normal text-muted-foreground">{capture.req_path}</span>{/if}
+        <Dialog.Title class="text-base font-semibold">
+          抓包 <span class="font-mono">#{capture.id}</span>
+          {#if capture.req_path}
+            <span class="ml-2 font-mono text-xs font-normal text-muted-foreground">{capture.req_path}</span>
+          {/if}
         </Dialog.Title>
+        {#if activity?.model && headerModel}
+          <Dialog.Description class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+            <ModelStateBadge model={headerModel} size="sm" />
+            <a
+              href={modelHref}
+              use:link
+              class="text-link rounded-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+              onclick={closeThenNavigate}
+            >
+              {activity.model}
+            </a>
+          </Dialog.Description>
+        {/if}
       </Dialog.Header>
 
       <Tabs.Root
@@ -324,7 +397,7 @@
 
             <section>
               <div
-                class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                class="mb-1 text-xs font-medium text-muted-foreground"
               >
                 Token 统计
               </div>
@@ -348,12 +421,12 @@
             {#if activity.error_msg}
               <section>
                 <div
-                  class="mb-1 text-xs font-semibold uppercase tracking-wider text-destructive"
+                  class="mb-1 text-xs font-medium text-destructive"
                 >
                   错误信息
                 </div>
                 <div
-                  class="rounded-md border border-border bg-background p-3 font-mono whitespace-pre-wrap break-all"
+                  class="rounded-md border border-border bg-surface-sunken p-3 font-mono whitespace-pre-wrap break-all"
                 >
                   {activity.error_msg}
                 </div>
@@ -363,7 +436,7 @@
             {#if metadataEntries.length > 0}
               <section>
                 <div
-                  class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                  class="mb-1 text-xs font-medium text-muted-foreground"
                 >
                   元数据
                 </div>
@@ -392,7 +465,7 @@
 
           <section>
             <div
-              class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              class="mb-1 text-xs font-medium text-muted-foreground"
             >
               抓包详情
             </div>
@@ -433,18 +506,18 @@
         >
           <section>
             <div
-              class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              class="mb-1 text-xs font-medium text-muted-foreground"
             >
               请求路径
             </div>
-            <div class="rounded-md border border-border bg-background p-3 font-mono break-all">
+            <div class="rounded-md border border-border bg-surface-sunken p-3 font-mono break-all">
               {capture.req_path || "-"}
             </div>
           </section>
 
           <details class="group" open>
             <summary
-              class="mb-1 cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+              class="mb-1 cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               请求头 ({reqHeaders.length})
             </summary>
@@ -454,7 +527,7 @@
           <section>
             <div class="mb-1 flex items-center justify-between">
               <div
-                class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                class="text-xs font-medium text-muted-foreground"
               >
                 请求体{#if reqBodySize} ({formatFileSize(reqBodySize)}){/if}
               </div>
@@ -483,7 +556,7 @@
                 </button>
               </div>
             </div>
-            <div class="rounded-md border border-border bg-background">
+            <div class="rounded-md border border-border bg-surface-sunken">
               <pre
                 class="p-3 text-sm font-mono whitespace-pre-wrap break-all">{displayedRequestBody || "(空)"}</pre
               >
@@ -497,11 +570,11 @@
         >
           <section>
             <div
-              class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+              class="mb-1 text-xs font-medium text-muted-foreground"
             >
               状态码
             </div>
-            <div class="rounded-md border border-border bg-background p-3 font-mono">
+            <div class="rounded-md border border-border bg-surface-sunken p-3 font-mono">
               <span class={statusClass(activity?.resp_status_code ?? 0)}>
                 {activity ? activity.resp_status_code : "—"}
               </span>
@@ -515,7 +588,7 @@
 
           <details class="group" open>
             <summary
-              class="mb-1 cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+              class="mb-1 cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               响应头 ({respHeaders.length})
             </summary>
@@ -525,7 +598,7 @@
           <section>
             <div class="mb-1 flex items-center justify-between">
               <div
-                class="text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                class="text-xs font-medium text-muted-foreground"
               >
                 响应体{#if respBodySize} ({formatFileSize(respBodySize)}){/if}
               </div>
@@ -569,7 +642,7 @@
             </div>
 
             {#if isResponseImage && capture.resp_body}
-              <div class="rounded-md border border-border bg-background">
+              <div class="rounded-md border border-border bg-surface-sunken">
                 <div class="flex justify-center p-3">
                   <img
                     src={getImageDataUrl(capture.resp_body, responseContentType)}
@@ -579,13 +652,13 @@
                 </div>
               </div>
             {:else if isSSE || isResponseText}
-              <div class="rounded-md border border-border bg-background">
+              <div class="rounded-md border border-border bg-surface-sunken">
                 {#if respBodyTab === "chat"}
                   <div class="space-y-3 p-3 text-sm">
                     {#if sseChat.reasoning}
                       <div>
                         <div
-                          class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                          class="mb-1 text-xs font-medium text-muted-foreground"
                         >
                           思考过程
                         </div>
@@ -598,7 +671,7 @@
                       <div>
                         {#if sseChat.reasoning}
                           <div
-                            class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+                            class="mb-1 text-xs font-medium text-muted-foreground"
                           >
                             正式回复
                           </div>
@@ -619,19 +692,29 @@
                 {/if}
               </div>
             {:else if responseBodyRaw}
-              <div class="rounded-md border border-border bg-background">
+              <div class="rounded-md border border-border bg-surface-sunken">
                 <div class="p-3 text-sm text-muted-foreground italic">
                   (二进制数据 - {responseContentType || "未知内容类型"})
                 </div>
               </div>
             {:else}
-              <div class="rounded-md border border-border bg-background">
+              <div class="rounded-md border border-border bg-surface-sunken">
                 <pre class="p-3 text-sm font-mono">(空)</pre>
               </div>
             {/if}
           </section>
         </Tabs.Content>
       </Tabs.Root>
+
+      <Dialog.Footer class="mx-0 mb-0 flex flex-wrap items-center gap-2 border-t px-4 py-3 sm:justify-between">
+        <div class="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" disabled={!activity?.model} onclick={filterThisModel}>
+            筛选此模型
+          </Button>
+          <CopyButton text={curlCommand} label="复制 cURL" size="sm" variant="outline" />
+        </div>
+        <Button variant="outline" size="sm" onclick={onclose}>关闭</Button>
+      </Dialog.Footer>
 
     {:else}
       <div class="flex flex-col items-center justify-center p-12">

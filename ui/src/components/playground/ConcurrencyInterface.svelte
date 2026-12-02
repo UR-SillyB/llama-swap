@@ -311,24 +311,24 @@
   }
 
   function waitingBarClass(run: RunState): string {
-    if (run.status === "error" && run.phase === "waiting") return "bg-red-500";
-    return "bg-slate-200 dark:bg-white/10";
+    if (run.status === "error" && run.phase === "waiting") return "bg-destructive";
+    return "bg-muted";
   }
 
   function loadingBarClass(run: RunState): string {
-    if (run.status === "error" && run.phase === "loading") return "bg-red-500";
-    return "bg-slate-400 dark:bg-slate-500";
+    if (run.status === "error" && run.phase === "loading") return "bg-destructive";
+    return "bg-muted-foreground/50";
   }
 
   function reasoningBarClass(run: RunState): string {
-    if (run.status === "error" && run.phase === "reasoning") return "bg-red-500";
-    return "bg-purple-500";
+    if (run.status === "error" && run.phase === "reasoning") return "bg-destructive";
+    return "bg-info";
   }
 
   function contentBarClass(run: RunState): string {
-    if (run.status === "error" && run.phase === "content") return "bg-red-500";
-    if (run.status === "done") return "bg-green-500";
-    return "bg-amber-400 dark:bg-amber-500";
+    if (run.status === "error" && run.phase === "content") return "bg-destructive";
+    if (run.status === "done") return "bg-success";
+    return "bg-warning";
   }
 
   function niceStepMs(maxMs: number): number {
@@ -355,13 +355,13 @@
   function statusBadgeClass(status: Status): string {
     switch (status) {
       case "waiting":
-        return "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200";
+        return "bg-muted text-muted-foreground";
       case "streaming":
-        return "bg-amber-200 text-amber-900 dark:bg-amber-500/30 dark:text-amber-200";
+        return "bg-warning/10 text-warning-fg";
       case "done":
-        return "bg-green-200 text-green-900 dark:bg-green-500/30 dark:text-green-200";
+        return "bg-success/10 text-success-fg";
       case "error":
-        return "bg-red-200 text-red-900 dark:bg-red-500/30 dark:text-red-200";
+        return "bg-destructive/10 text-destructive-fg";
     }
   }
 
@@ -402,7 +402,7 @@
     <!-- Available models -->
     <div class="flex flex-col min-h-0 flex-1">
       <div class="text-xs font-medium text-muted-foreground mb-1">
-        模型列表 <span class="text-[10px] font-normal">— 点击加入队列（多次添加同一模型可测同模型并发）</span>
+        模型列表 <span class="text-xs font-normal">— 点击加入队列（多次添加同一模型可测同模型并发）</span>
       </div>
       <div class="flex-1 border border-border rounded-md overflow-y-auto min-h-0">
         {#if !hasModels}
@@ -411,10 +411,10 @@
           <div class="divide-y divide-border">
             {#each modeSections as section (section.label)}
               <div>
-                <div class="bg-muted/50 px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                <div class="bg-muted/50 px-2 py-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   {section.label}
                 </div>
-                <div class="divide-y divide-gray-100 dark:divide-white/5">
+                <div class="divide-y divide-border">
                   {#each section.ids as id (id)}
                     <button
                       type="button"
@@ -442,7 +442,7 @@
         <Button
           variant="link"
           size="sm"
-          class="h-auto p-0 text-[10px]"
+          class="h-auto p-0 text-xs"
           onclick={resetDefaults}
           disabled={isRunning}
         >
@@ -504,13 +504,13 @@
             </svg>
             <span>时间线视图</span>
             {#if !$timelineCollapsedStore}
-              <span class="flex items-center gap-3 text-[10px] text-muted-foreground font-normal ml-3" aria-hidden="true">
-                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-slate-200 dark:bg-white/10 border border-gray-300 dark:border-white/10"></span>等待</span>
-                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-slate-400 dark:bg-slate-500"></span>加载</span>
-                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-purple-500"></span>思考</span>
-                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-400 dark:bg-amber-500"></span>输出中</span>
-                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-green-500"></span>完成</span>
-                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-red-500"></span>错误</span>
+              <span class="flex items-center gap-3 text-xs text-muted-foreground font-normal ml-3" aria-hidden="true">
+                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-muted border border-border"></span>等待</span>
+                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-muted-foreground/50"></span>加载</span>
+                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-info"></span>思考</span>
+                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-warning"></span>输出中</span>
+                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-success"></span>完成</span>
+                <span class="flex items-center gap-1"><span class="inline-block w-2.5 h-2.5 rounded-sm bg-destructive"></span>错误</span>
               </span>
             {/if}
             <span class="ml-auto tabular-nums text-muted-foreground">
@@ -528,7 +528,7 @@
                       class="absolute top-0 bottom-0 border-l border-border"
                       style="left: {(t / timelineMaxMs) * 100}%;"
                     >
-                      <span class="absolute -top-0.5 left-1 text-[10px] text-muted-foreground tabular-nums">{formatTickMs(t)}</span>
+                      <span class="absolute -top-0.5 left-1 text-xs text-muted-foreground tabular-nums">{formatTickMs(t)}</span>
                     </div>
                   {/each}
                 </div>
@@ -623,11 +623,11 @@
               <span class="text-xs tabular-nums text-muted-foreground">
                 {run ? formatElapsed(run.elapsedMs) : "—"}
               </span>
-              <span class="status text-[10px] {statusBadgeClass(status)}">{{ waiting: "等待", loading: "加载", reasoning: "思考", streaming: "输出中", done: "完成", error: "错误" }[status] ?? status}</span>
+              <span class="status text-xs {statusBadgeClass(status)}">{{ waiting: "等待", loading: "加载", reasoning: "思考", streaming: "输出中", done: "完成", error: "错误" }[status] ?? status}</span>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                class="h-5 w-5 text-muted-foreground hover:text-red-500"
+                class="h-5 w-5 text-muted-foreground hover:text-destructive"
                 onclick={() => removeEntry(entry.id)}
                 disabled={isRunning}
                 aria-label="移除"
@@ -638,16 +638,16 @@
             </div>
             <div class="flex-1 min-h-0 overflow-y-auto font-mono text-xs px-2 py-1.5">
               {#if run?.loadingText}
-                <div class="bg-secondary/40 dark:bg-white/5 text-muted-foreground rounded-md px-2 py-1 mb-2 whitespace-pre-wrap">{run.loadingText.trim()}</div>
+                <div class="bg-secondary/40 text-muted-foreground rounded-md px-2 py-1 mb-2 whitespace-pre-wrap">{run.loadingText.trim()}</div>
               {/if}
               {#if run?.reasoningContent}
-                <div class="text-purple-700 dark:text-purple-300 whitespace-pre-wrap">{run.reasoningContent}</div>
+                <div class="text-info-fg whitespace-pre-wrap">{run.reasoningContent}</div>
               {/if}
               {#if run?.content}
                 <div class="whitespace-pre-wrap {run.reasoningContent ? 'mt-2' : ''}">{run.content}</div>
               {/if}
               {#if run?.status === "error" && run?.error}
-                <div class="text-red-500 mt-2">[error] {run.error}</div>
+                <div class="text-destructive mt-2">[error] {run.error}</div>
               {/if}
             </div>
           </div>

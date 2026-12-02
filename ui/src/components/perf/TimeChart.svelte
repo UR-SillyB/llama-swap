@@ -3,7 +3,7 @@
 
   export interface ChartSeries {
     points: Points;
-    /** a CSS color, e.g. var(--perf-1) */
+    /** a CSS colour, e.g. var(--chart-1); series take colours in order */
     color: string;
     /** shade the area under the line */
     fill?: boolean;
@@ -40,9 +40,16 @@
     maxGap: number;
     refs?: RefLine[];
     label?: string;
+    /**
+     * While false (panel collapsed, page hidden) the path data is frozen:
+     * the series/from/to/width signals are not read, so nothing recomputes
+     * (ui-redesign 8.4).
+     */
+    active?: boolean;
   }
 
-  let { series, from, to, yMin = 0, yMax, height = 40, maxGap, refs = [], label = "" }: Props = $props();
+  let { series, from, to, yMin = 0, yMax, height = 40, maxGap, refs = [], label = "", active = true }: Props =
+    $props();
 
   let width = $state(0);
   const pad = 2; // room for the stroke at the top and bottom
@@ -94,11 +101,37 @@
     return d;
   }
 
-  const paths = $derived(
+  interface Rendered {
+    color: string;
+    strokeWidth: number;
+    fillOpacity: number;
+    line: string;
+    area: string;
+  }
+
+  // Last computed paths, shown while inactive so the chart keeps its picture
+  // without recomputing as data keeps arriving underneath.
+  let frozen = $state<Rendered[]>([]);
+
+  const live = $derived.by<Rendered[]>(() =>
     width > 0
-      ? series.map((s) => ({ s, line: linePath(s.points), area: s.fill ? areaPath(s.points, s.base, s.fillTo) : "" }))
+      ? series.map((s) => ({
+          color: s.color,
+          strokeWidth: s.thin ? 1 : 1.5,
+          fillOpacity: s.fillOpacity ?? 0.14,
+          line: linePath(s.points),
+          area: s.fill ? areaPath(s.points, s.base, s.fillTo) : "",
+        }))
       : [],
   );
+
+  // Only reads `live` while active: an inactive chart never recomputes.
+  const paths = $derived(active ? live : frozen);
+
+  $effect(() => {
+    if (!active) return;
+    frozen = live;
+  });
 
   const hoverX = $derived($hoverTime !== null && $hoverTime >= from && $hoverTime <= to ? x($hoverTime) : null);
 
@@ -120,30 +153,30 @@
       onpointermove={onMove}
       onpointerleave={() => hoverTime.set(null)}
     >
-      <line x1="0" x2={width} y1={height - 0.5} y2={height - 0.5} class="stroke-[var(--perf-grid)]" />
+      <line x1="0" x2={width} y1={height - 0.5} y2={height - 0.5} class="stroke-border" />
       {#each refs as r (r.value)}
-        <line x1="0" x2={width} y1={y(r.value)} y2={y(r.value)} class="stroke-[var(--perf-ref)]" />
+        <line x1="0" x2={width} y1={y(r.value)} y2={y(r.value)} class="stroke-border-strong" />
         {#if r.label}
-          <text x={width - 2} y={y(r.value) - 3} text-anchor="end" class="fill-muted-foreground text-[10px]"
+          <text x={width - 2} y={y(r.value) - 3} text-anchor="end" class="fill-muted-foreground text-xs"
             >{r.label}</text
           >
         {/if}
       {/each}
       {#each paths as p, i (i)}
         {#if p.area}
-          <path d={p.area} fill={p.s.color} fill-opacity={p.s.fillOpacity ?? 0.14} />
+          <path d={p.area} fill={p.color} fill-opacity={p.fillOpacity} />
         {/if}
         <path
           d={p.line}
           fill="none"
-          stroke={p.s.color}
-          stroke-width={p.s.thin ? 1 : 1.5}
+          stroke={p.color}
+          stroke-width={p.strokeWidth}
           stroke-linejoin="round"
           stroke-linecap="round"
         />
       {/each}
       {#if hoverX !== null}
-        <line x1={hoverX} x2={hoverX} y1="0" y2={height} class="stroke-[var(--perf-cursor)]" />
+        <line x1={hoverX} x2={hoverX} y1="0" y2={height} class="stroke-muted-foreground/60" />
         {#each series as s, i (i)}
           {@const v = valueAt(s.points, $hoverTime!, gapOf(s.points, maxGap))}
           {#if v !== undefined}

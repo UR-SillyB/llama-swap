@@ -223,7 +223,7 @@
 
   function scoreColor(score: number | null): string {
     if (score === null) return "text-muted-foreground";
-    if (score > 0) return "text-green-600 dark:text-green-400";
+    if (score > 0) return "text-success-fg";
     return "text-destructive";
   }
 
@@ -282,7 +282,7 @@
   </div>
 
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先在配置中添加支持重排的模型。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先在配置中添加支持重排的模型。" />
   {:else if editorMode === "json"}
     <!-- JSON editor -->
     <div class="mb-4 flex min-h-0 flex-1 flex-col">

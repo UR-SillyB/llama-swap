@@ -1,6 +1,12 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { ArrowUpRight } from "@lucide/svelte";
   import { playgroundModels, profileModels, selectorModels } from "../../stores/api";
+  import { playgroundModelRequest } from "../../stores/playground";
+  import {
+    playgroundTabForMatcher,
+    requestedModelForSelector,
+  } from "../../lib/playgroundInterface";
   import {
     buildModelOptions,
     filterModelOptions,
@@ -8,6 +14,8 @@
     type ModelOption,
   } from "../../lib/modelUtils";
   import * as Combobox from "$lib/components/ui/combobox/index.js";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Tooltip from "$lib/components/ui/tooltip/index.js";
 
   interface Props {
     value: string;
@@ -33,6 +41,23 @@
   }));
   let visible = $derived(filterModelOptions(options, query));
   let hasModels = $derived(options.length > 0);
+  let appliedRequestRevision = 0;
+
+  // A deep link is applied through this component's existing bind:value, so
+  // the interface's own persistent store stays the only selection state. Wait
+  // for the model list if the request arrived before /v1/models answered.
+  $effect(() => {
+    const request = $playgroundModelRequest;
+    if (!request || request.revision <= appliedRequestRevision) return;
+    if (playgroundTabForMatcher(match) !== request.tab) {
+      appliedRequestRevision = request.revision;
+      return;
+    }
+    const selected = requestedModelForSelector(request, match, options);
+    if (!selected) return;
+    appliedRequestRevision = request.revision;
+    if (value !== selected) value = selected;
+  });
   // Aliases sit indented under their model, so they only need to name it when
   // the filter has left them on their own.
   let visibleValues = $derived(new Set(visible.map((option) => option.value)));
@@ -107,8 +132,9 @@
 </script>
 
 {#if hasModels}
-  <div class="relative min-w-0 flex-1 basis-48">
-    <Combobox.Root
+  <div class="flex min-w-0 flex-1 basis-48 items-center gap-1">
+    <div class="relative min-w-0 flex-1">
+      <Combobox.Root
       type="single"
       bind:value
       bind:open
@@ -161,6 +187,26 @@
           </Combobox.Group>
         {/each}
       </Combobox.Content>
-    </Combobox.Root>
+      </Combobox.Root>
+    </div>
+    {#if value}
+      <Tooltip.Root>
+        <Tooltip.Trigger>
+          {#snippet child({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon-sm"
+              class="shrink-0"
+              href={`#/models/${encodeURIComponent(value)}`}
+              aria-label="查看模型详情"
+            >
+              <ArrowUpRight class="size-4" />
+            </Button>
+          {/snippet}
+        </Tooltip.Trigger>
+        <Tooltip.Content>查看模型详情</Tooltip.Content>
+      </Tooltip.Root>
+    {/if}
   </div>
 {/if}

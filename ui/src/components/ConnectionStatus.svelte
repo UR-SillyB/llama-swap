@@ -1,54 +1,53 @@
 <script lang="ts">
-  import { connectionState } from "../stores/theme";
+	import * as Tooltip from "$lib/components/ui/tooltip/index.js";
+	import { cn } from "$lib/utils.js";
+	import type { Tone } from "$lib/status.js";
+	import { StateDot } from "./kit/index.js";
+	import { connectionState } from "../stores/theme";
 
-  interface Props {
-    showLabel?: boolean;
-  }
+	interface Props {
+		showLabel?: boolean;
+		class?: string;
+	}
 
-  let { showLabel = false }: Props = $props();
+	let { showLabel = false, class: className }: Props = $props();
 
-  let eventStatusColor = $derived.by(() => {
-    switch ($connectionState) {
-      case "connected":
-        return "bg-emerald-500";
-      case "connecting":
-        return "bg-amber-500";
-      case "disconnected":
-      default:
-        return "bg-rose-500";
-    }
-  });
+	// State colours only express state; the label (or aria-label below) keeps
+	// the meaning when colour alone is not enough.
+	const tones: Record<string, Tone> = {
+		connected: "success",
+		connecting: "warning",
+		disconnected: "destructive",
+	};
+	const labels: Record<string, string> = {
+		connected: "已连接",
+		connecting: "正在连接",
+		disconnected: "连接已断开",
+	};
 
-  const stateLabels: Record<string, string> = {
-    connected: "服务已连接",
-    connecting: "正在连接",
-    disconnected: "连接已断开",
-  };
-
-  let label = $derived(stateLabels[$connectionState] ?? "未知状态");
-  let tooltipText = $derived(`事件流: ${label}`);
+	let tone = $derived(tones[$connectionState] ?? "neutral");
+	let label = $derived(labels[$connectionState] ?? "未知状态");
+	let tooltipText = $derived(`事件流: ${label}`);
 </script>
 
-{#if showLabel}
-  <div
-    class="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-2xs"
-    title={tooltipText}
-  >
-    <span class="relative flex size-2 shrink-0">
-      {#if $connectionState === "connected" || $connectionState === "connecting"}
-        <span class="absolute inline-flex h-full w-full animate-ping rounded-full {eventStatusColor} opacity-55"></span>
-      {/if}
-      <span class="relative inline-flex size-2 rounded-full {eventStatusColor}"></span>
-    </span>
-    <span class="hidden md:inline">{label}</span>
-  </div>
-{:else}
-  <div class="flex items-center" title={tooltipText}>
-    <span class="relative flex size-2.5 shrink-0">
-      {#if $connectionState === "connected" || $connectionState === "connecting"}
-        <span class="absolute inline-flex h-full w-full animate-ping rounded-full {eventStatusColor} opacity-50"></span>
-      {/if}
-      <span class="relative inline-flex size-2.5 rounded-full {eventStatusColor}"></span>
-    </span>
-  </div>
-{/if}
+<Tooltip.Root>
+	<Tooltip.Trigger>
+		{#snippet child({ props })}
+			<div
+				{...props}
+				role="status"
+				class={cn(
+					"text-muted-foreground flex items-center gap-1.5 rounded-md px-0.5 py-0.5 text-xs font-medium",
+					className,
+				)}
+			>
+				<!-- Pulse only while connecting; never an idle infinite animation. -->
+				<StateDot {tone} pulse={$connectionState === "connecting"} {label} />
+				{#if showLabel}
+					<span class="hidden md:inline">{label}</span>
+				{/if}
+			</div>
+		{/snippet}
+	</Tooltip.Trigger>
+	<Tooltip.Content>{tooltipText}</Tooltip.Content>
+</Tooltip.Root>

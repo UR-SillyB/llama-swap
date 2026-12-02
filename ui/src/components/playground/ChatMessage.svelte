@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { renderMarkdown, escapeHtml, renderStreamingMarkdown, createStreamingCache } from "../../lib/markdown";
+  import {
+    markdownEnhancementRevision,
+    renderMarkdown,
+    escapeHtml,
+    renderStreamingMarkdown,
+    createStreamingCache,
+  } from "../../lib/markdown";
   import type { RenderedBlock } from "../../lib/markdown";
   import { Copy, Check, Pencil, X, Save, RefreshCw, ChevronDown, ChevronRight, Brain, Code } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button/index.js";
@@ -97,6 +103,9 @@
 
   let streamingCache = createStreamingCache();
   let renderedParts = $derived.by(() => {
+    // KaTeX or a lazily loaded grammar arriving re-renders what was shown as
+    // plain text until then (lib/markdown.ts bumps this revision).
+    void $markdownEnhancementRevision;
     if (role !== "assistant") {
       return { blocks: [{ id: -1, html: escapeHtml(textContent).replace(/\n/g, '<br>') }] as RenderedBlock[], pendingHtml: "" };
     }

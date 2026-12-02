@@ -1,307 +1,335 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import type { Component, ComponentType, SvelteComponent } from "svelte";
-  import Router, { replace } from "svelte-spa-router";
-  import { wrap } from "svelte-spa-router/wrap";
-  import AppSidebar from "./components/AppSidebar.svelte";
-  import ConnectionStatus from "./components/ConnectionStatus.svelte";
-  import RouteLoadingImpl from "./components/RouteLoading.svelte";
-  import AlwaysMountedStub from "./routes/AlwaysMountedStub.svelte";
-  import * as Sidebar from "$lib/components/ui/sidebar/index.js";
-  import * as Tooltip from "$lib/components/ui/tooltip/index.js";
-  import { Separator } from "$lib/components/ui/separator/index.js";
-  import * as Select from "$lib/components/ui/select/index.js";
-  import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
-  import { Check, ChevronDown, FlaskConical, Loader2, Pause, Play } from "@lucide/svelte";
-  import {
-    activeProfile,
-    checkPerformanceEnabled,
-    enableAPIEvents,
-    helpAgentEnabled,
-    inferencePaused,
-    profiles,
-    resumeInference,
-    setActiveProfile,
-    pendingProfileSwitch,
-  } from "./stores/api";
-  import { initScreenWidth, initSystemThemeListener, isDarkMode, themeName, appTitle, connectionState } from "./stores/theme";
-  import { currentRoute } from "./stores/route";
-  import { selectedPlaygroundTab, playgroundTabs } from "./stores/playground";
-  import { sidebarOpen, sidebarWidth } from "./stores/sidebar";
+import { onMount, tick } from "svelte";
+import type { Component, ComponentType, SvelteComponent } from "svelte";
+import Router, { replace } from "svelte-spa-router";
+import { wrap } from "svelte-spa-router/wrap";
+import type { RouteLoadedEvent, WrappedComponent } from "svelte-spa-router";
+import { get } from "svelte/store";
+	import AppSidebar from "./components/AppSidebar.svelte";
+	import RouteLoadingImpl from "./components/RouteLoading.svelte";
+	import AlwaysMountedStub from "./routes/AlwaysMountedStub.svelte";
+	import NotFound from "./routes/NotFound.svelte";
+	import GlobalBanner from "./components/shell/GlobalBanner.svelte";
+	import Topbar from "./components/shell/Topbar.svelte";
+	import { Toaster } from "./components/kit/index.js";
+	import * as Sidebar from "$lib/components/ui/sidebar/index.js";
+	import * as Tooltip from "$lib/components/ui/tooltip/index.js";
+	import { prefetchKeepAlive, routeTitleFor, routes as routeRegistry, type KeepAlivePage } from "./lib/routes.js";
+	import { isComposingKey } from "./lib/ime";
+	import {
+		currentRoute,
+		noteRouteLoaded,
+		recordModelVisit,
+		rememberScroll,
+		setupRouteHistory,
+		takeScroll,
+	} from "./stores/route";
+	import { removeDeprecatedSidebarKeys, sidebarOpen, sidebarWidth } from "./stores/sidebar";
+	import { toast } from "./stores/toast";
+	import {
+		checkPerformanceEnabled,
+		enableAPIEvents,
+		helpAgentEnabled,
+		models,
+	} from "./stores/api";
+	import {
+		appTitle,
+		connectionState,
+		initScreenWidth,
+		initSystemThemeListener,
+		isDarkMode,
+		themeName,
+		themes,
+	} from "./stores/theme";
 
-  // svelte-spa-router's types predate Svelte 5 (loadingComponent wants the
-  // old class-component ComponentType); the cast is safe since Router.svelte
-  // just instantiates whatever component object it's given.
-  const RouteLoading = RouteLoadingImpl as unknown as ComponentType<SvelteComponent>;
+	// svelte-spa-router's types predate Svelte 5 (loadingComponent wants the
+	// old class-component ComponentType); the cast is safe since Router.svelte
+	// just instantiates whatever component object it's given.
+	const RouteLoading = RouteLoadingImpl as unknown as ComponentType<SvelteComponent>;
 
-  // Routes are lazy-loaded so their (and their dependencies') code isn't part
-  // of the initial bundle; each becomes its own chunk fetched on first visit.
-  // loadingComponent covers the (usually brief) fetch with a themed
-  // placeholder instead of a blank/white flash.
-  const routes = {
-    "/": wrap({ asyncComponent: () => import("./routes/Activity.svelte"), loadingComponent: RouteLoading }),
-    "/playground": AlwaysMountedStub,
-    "/help": AlwaysMountedStub,
-    "/models": wrap({ asyncComponent: () => import("./routes/ModelsDash.svelte"), loadingComponent: RouteLoading }),
-    "/models/:id": wrap({ asyncComponent: () => import("./routes/ModelDetail.svelte"), loadingComponent: RouteLoading }),
-    "/logs": wrap({ asyncComponent: () => import("./routes/LogViewer.svelte"), loadingComponent: RouteLoading }),
-    "/activity": wrap({ asyncComponent: () => import("./routes/Activity.svelte"), loadingComponent: RouteLoading }),
-    "/settings": wrap({ asyncComponent: () => import("./routes/Settings.svelte"), loadingComponent: RouteLoading }),
-    "/performance": wrap({ asyncComponent: () => import("./routes/Performance.svelte"), loadingComponent: RouteLoading }),
-    "/hardware": wrap({ asyncComponent: () => import("./routes/Hardware.svelte"), loadingComponent: RouteLoading }),
-    "/tailcat": wrap({ asyncComponent: () => import("./routes/Tailcat.svelte"), loadingComponent: RouteLoading }),
-    "*": wrap({ asyncComponent: () => import("./routes/Activity.svelte"), loadingComponent: RouteLoading }),
-  };
+	// The router map is built from the registry (5.1): lazy chunks via wrap for
+	// entries with `load`, AlwaysMountedStub for the keep-alive pages (their
+	// real components live in the always-mounted areas below), NotFound for
+	// anything unmatched. /dev/kit arrives through the registry in DEV only.
+	const routerRoutes: Record<string, WrappedComponent | Component> = {};
+	for (const route of routeRegistry) {
+		if (route.keepAlive) {
+			routerRoutes[route.path] = AlwaysMountedStub;
+		} else if (route.path === "*") {
+			routerRoutes[route.path] = NotFound;
+		} else if (route.load) {
+			routerRoutes[route.path] = wrap({ asyncComponent: route.load, loadingComponent: RouteLoading });
+		}
+	}
 
-  const routeTitles: Record<string, string> = {
-    "/": "请求活动",
-    "/playground": "在线测试",
-    "/help": "文档助手",
-    "/models": "模型管理",
-    "/activity": "请求活动",
-    "/logs": "运行日志",
-    "/settings": "系统设置",
-    "/performance": "性能监控",
-    "/hardware": "硬件体检",
-    "/tailcat": "Tailcat 组网",
-  };
+	// --- Keep-alive pages, loaded on demand (8.2 item 1) -------------------
+	// Playground and Help mount once and stay mounted forever (a streaming
+	// chat survives a detour to the logs). The imports start on first visit or
+	// on sidebar hover (prefetchKeepAlive), never at app start.
+	let PlaygroundComponent = $state<Component | null>(null);
+	let HelpComponent = $state<Component | null>(null);
 
-  // The phone header is tight (sidebar button, title, profile picker), so the
-  // Playground's tab picker there shows the tab name alone rather than the
-  // full "Playground / Chat", which would truncate to nothing useful.
-  let playgroundTabLabel = $derived(
-    playgroundTabs.find((t) => t.id === $selectedPlaygroundTab)?.label ?? "在线测试"
-  );
+	async function loadKeepAlive(page: KeepAlivePage): Promise<void> {
+		try {
+			const component = (await prefetchKeepAlive(page)).default;
+			if (page === "playground") PlaygroundComponent = component;
+			else HelpComponent = component;
+		} catch (error) {
+			// The import promise was already reset, so navigating to the page
+			// again (or hovering its sidebar link) retries the import.
+			console.error(`Failed to load keep-alive page ${page}:`, error);
+		}
+	}
 
-  let sectionTitle = $derived.by(() => {
-    if ($currentRoute === "/playground") {
-      const tab = playgroundTabs.find((t) => t.id === $selectedPlaygroundTab);
-      return `在线测试 / ${tab?.label ?? ""}`;
-    }
-    if ($currentRoute.startsWith("/models/")) {
-      const id = $currentRoute.slice("/models/".length);
-      return id ? `模型 / ${decodeURIComponent(id)}` : "模型";
-    }
-    if ($currentRoute === "/models") {
-      return "模型";
-    }
-    return routeTitles[$currentRoute] ?? "请求活动";
-  });
+	$effect(() => {
+		if ($currentRoute === "/playground" && !PlaygroundComponent) void loadKeepAlive("playground");
+	});
 
-  // While inference is paused a banner is fixed across the top of the window.
-  // --banner-h pushes the layout, including the fixed sidebar, down by its
-  // height; it is 0px otherwise.
-  let bannerHeight = $derived($inferencePaused ? "2.25rem" : "0px");
-  let resuming = $state(false);
+	$effect(() => {
+		if ($currentRoute === "/help" && !HelpComponent && $helpAgentEnabled) void loadKeepAlive("help");
+	});
 
-  async function handleResume(): Promise<void> {
-    resuming = true;
-    try {
-      await resumeInference();
-    } catch (error) {
-      console.error(error);
-    } finally {
-      resuming = false;
-    }
-  }
+	// helpagent.disable in the config hides Help; a bookmarked /help goes home.
+	$effect(() => {
+		if (!$helpAgentEnabled && $currentRoute === "/help") {
+			replace("/");
+			toast.info("帮助已在配置中关闭");
+		}
+	});
 
-  const noProfileValue = "__none__";
+	// --- Command palette: lazily imported on first open --------------------
+	let paletteOpen = $state(false);
+	let Palette = $state<Component | null>(null);
+	let paletteImport: Promise<void> | null = null;
 
-  async function handleProfileChange(value: string): Promise<void> {
-    try {
-      await setActiveProfile(value === noProfileValue ? null : value);
-    } catch (error) {
-      console.error(error);
-    }
-  }
+	async function openPalette(): Promise<void> {
+		if (!Palette) {
+			if (!paletteImport) {
+				paletteImport = import("./components/shell/CommandPalette.svelte").then((m) => {
+					Palette = m.default;
+				});
+			}
+			try {
+				await paletteImport;
+			} catch (error) {
+				console.error("Failed to load command palette:", error);
+				paletteImport = null;
+				return;
+			}
+		}
+		paletteOpen = true;
+	}
 
-  function handleRouteLoaded(event: { detail: { route: string | RegExp; location?: string } }) {
-    const route = event.detail.route;
-    // Prefer the actual URL path so parameterised routes (e.g. /models/:id)
-    // are reflected accurately in currentRoute for sidebar highlighting.
-    const loc = event.detail.location;
-    currentRoute.set(loc ?? (typeof route === "string" ? route : "/"));
-  }
+	async function togglePalette(): Promise<void> {
+		if (paletteOpen) {
+			paletteOpen = false;
+			return;
+		}
+		await openPalette();
+	}
 
-  $effect(() => {
-    document.documentElement.classList.toggle("dark", $isDarkMode);
-  });
+	// --- Shell layout -------------------------------------------------------
+	// The banner pushes the whole layout down through --banner-h; its height
+	// is measured (never hard-coded) and 0px when absent.
+	let bannerHeight = $state(0);
+	let mainEl = $state<HTMLElement | null>(null);
+	let routedEl = $state<HTMLElement | null>(null);
 
-  $effect(() => {
-    const el = document.documentElement;
-    if ($themeName === "default") el.removeAttribute("data-theme");
-    else el.setAttribute("data-theme", $themeName);
-  });
+	let isKeepAliveRoute = $derived(
+		$currentRoute === "/playground" || ($helpAgentEnabled && $currentRoute === "/help"),
+	);
 
-  $effect(() => {
-    const icon = $connectionState === "connecting" ? "\u{1F7E1}" : $connectionState === "connected" ? "\u{1F7E2}" : "\u{1F534}";
-    document.title = `${icon} ${$appTitle}`;
-  });
+	function prefersReducedMotion(): boolean {
+		return (
+			typeof window !== "undefined" &&
+			typeof window.matchMedia === "function" &&
+			window.matchMedia("(prefers-reduced-motion: reduce)").matches
+		);
+	}
 
-  // Playground and Help are always mounted (rather than routed) so they keep
-  // their state when the user navigates away -- a chat that is still streaming
-  // survives a look at the logs. Both are still lazy-loaded on app start so
-  // their dependencies (chat markdown/KaTeX/highlight.js rendering) don't
-  // block the initial page load.
-  let PlaygroundComponent = $state<Component | null>(null);
-  let HelpComponent = $state<Component | null>(null);
+	// 120ms fade-in on the routed container only (no slide), per 3.8.
+	function playRouteFade(): void {
+		if (!routedEl || prefersReducedMotion()) return;
+		routedEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "ease-out" });
+	}
 
-  // helpagent.disable in the config hides Help; a bookmarked /help goes home.
-  $effect(() => {
-    if (!$helpAgentEnabled && $currentRoute === "/help") replace("/");
-  });
+	async function handleRouteLoaded(event: RouteLoadedEvent): Promise<void> {
+		const detail = event.detail;
+		const location = detail.location ?? (typeof detail.route === "string" ? detail.route : "/");
+		const query = detail.querystring ?? "";
+		const info = noteRouteLoaded(location, query);
 
-  onMount(() => {
-    const cleanupScreenWidth = initScreenWidth();
-    const cleanupSystemTheme = initSystemThemeListener();
-    enableAPIEvents(true);
-    checkPerformanceEnabled();
-    import("./routes/Playground.svelte").then((m) => {
-      PlaygroundComponent = m.default;
-    });
-    import("./routes/Help.svelte").then((m) => {
-      HelpComponent = m.default;
-    });
+		// Model detail visits feed the sidebar's recent-models list.
+		if (location.startsWith("/models/")) {
+			try {
+				const id = decodeURIComponent(location.slice("/models/".length));
+				if (id) recordModelVisit(id);
+			} catch {
+				// Malformed escape sequence in the URL; nothing to record.
+			}
+		}
 
-    return () => {
-      cleanupScreenWidth();
-      cleanupSystemTheme();
-      enableAPIEvents(false);
-    };
-  });
+		if (info.historyTraversal) {
+			// Grab the saved offset immediately - a scroll event fired by the
+			// shorter interim DOM could otherwise overwrite it before we apply.
+			const saved = takeScroll(location);
+			await tick();
+			requestAnimationFrame(() => {
+				if (!mainEl) return;
+				mainEl.scrollTop = saved ?? 0;
+			});
+		} else if (info.newPath) {
+			// Fresh navigation: top of the new page. Query-only replaces and
+			// pushes keep the scroll position untouched.
+			mainEl?.scrollTo({ top: 0 });
+			playRouteFade();
+		}
+	}
+
+	// --- document.title: "{页面标题} · {appTitle}", "(离线) " when the SSE
+	// stream is down; no emoji in the title (5.4).
+	$effect(() => {
+		const location = $currentRoute;
+		let modelName: string | undefined;
+		if (location.startsWith("/models/")) {
+			try {
+				const id = decodeURIComponent(location.slice("/models/".length));
+				modelName = $models.find((m) => m.id === id)?.name || id || undefined;
+			} catch {
+				modelName = undefined;
+			}
+		}
+		let title = routeTitleFor(location, modelName);
+		if ($connectionState === "disconnected") title = `(离线) ${title}`;
+		document.title = `${title} · ${$appTitle}`;
+	});
+
+	$effect(() => {
+		document.documentElement.classList.toggle("dark", $isDarkMode);
+	});
+
+	$effect(() => {
+		const el = document.documentElement;
+		const theme = themes.find((t) => t.value === $themeName);
+		if (theme?.kind === "classic") {
+			// Classic themes scope their full palettes with data-theme.
+			el.setAttribute("data-theme", $themeName);
+			el.removeAttribute("data-accent");
+		} else {
+			// Accent themes only re-tint the brand tokens via data-accent;
+			// "default" (and any unknown stored name) carries no attribute at all.
+			el.removeAttribute("data-theme");
+			if (theme && $themeName !== "default") el.setAttribute("data-accent", $themeName);
+			else el.removeAttribute("data-accent");
+		}
+	});
+
+	// --- Global keyboard shortcuts (5.6) -----------------------------------
+	$effect(() => {
+		const handleKeydown = (event: KeyboardEvent) => {
+			// Ignore anything happening inside an IME composition session.
+			if (isComposingKey(event)) return;
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+				event.preventDefault();
+				void togglePalette();
+				return;
+			}
+			if (event.key === "/" && !paletteOpen) {
+				const target = event.target as HTMLElement | null;
+				const tag = target?.tagName;
+				const inEditable =
+					tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable === true;
+				if (inEditable) return;
+				// Never steal "/" while a dialog (palette included) is open.
+				if (document.querySelector("[role='dialog']")) return;
+				const pageSearch = document.querySelector<HTMLElement>("[data-page-search]");
+				if (pageSearch) {
+					event.preventDefault();
+					pageSearch.focus();
+				}
+			}
+		};
+		window.addEventListener("keydown", handleKeydown);
+		return () => window.removeEventListener("keydown", handleKeydown);
+	});
+
+	// NotFound (and anything else) can open the palette through this event.
+	function handleOpenPaletteEvent(): void {
+		void openPalette();
+	}
+
+	onMount(() => {
+		// Appendix B: the old sidebar model-tree keys are obsolete.
+		removeDeprecatedSidebarKeys();
+		const cleanupScreenWidth = initScreenWidth();
+		const cleanupSystemTheme = initSystemThemeListener();
+		enableAPIEvents(true);
+		checkPerformanceEnabled();
+		const cleanupHistory = setupRouteHistory();
+
+		// Scroll memory for back/forward restore, keyed by pathname.
+		const main = mainEl;
+		const handleScroll = () => {
+			if (main) rememberScroll(get(currentRoute), main.scrollTop);
+		};
+		main?.addEventListener("scroll", handleScroll, { passive: true });
+
+		window.addEventListener("open-command-palette", handleOpenPaletteEvent);
+
+		return () => {
+			cleanupScreenWidth();
+			cleanupSystemTheme();
+			enableAPIEvents(false);
+			cleanupHistory();
+			main?.removeEventListener("scroll", handleScroll);
+			window.removeEventListener("open-command-palette", handleOpenPaletteEvent);
+		};
+	});
 </script>
 
-<Tooltip.Provider>
-  {#if $inferencePaused}
-    <div
-      role="status"
-      class="bg-warning text-black fixed inset-x-0 top-0 z-30 flex h-9 items-center justify-center gap-2 px-4 text-sm font-medium"
-    >
-      <Pause class="size-4 shrink-0" />
-      <span class="truncate">
-        推理已暂停。<span class="hidden sm:inline">{" "}在恢复之前将拒绝所有推理请求。</span>
-      </span>
-      <button
-        type="button"
-        class="ml-1 flex h-6 shrink-0 items-center gap-1 rounded-md border border-black/30 bg-white/80 px-2 text-xs font-medium text-black hover:bg-white disabled:opacity-60"
-        onclick={handleResume}
-        disabled={resuming}
-      >
-        {#if resuming}
-          <Loader2 class="size-3 animate-spin" />
-        {:else}
-          <Play class="size-3" />
-        {/if}
-        恢复推理
-      </button>
-    </div>
-  {/if}
-  <Sidebar.Provider
-    class="pt-(--banner-h)"
-    style="--banner-h: {bannerHeight};"
-    open={$sidebarOpen}
-    onOpenChange={(v) => sidebarOpen.set(v)}
-    width={$sidebarWidth}
-    onWidthChange={(w) => sidebarWidth.set(w)}
-  >
-    <AppSidebar />
-    <Sidebar.Inset class="h-[calc(100vh-var(--banner-h))] min-w-0 overflow-hidden">
-      <header
-        class="bg-card/85 backdrop-blur-md sticky top-0 z-10 flex h-13 shrink-0 items-center gap-2.5 border-b border-border/80 px-4"
-      >
-        <Sidebar.Trigger class="-ml-1" />
-        <Separator orientation="vertical" class="mr-1 !h-4" />
-        {#if $currentRoute === "/playground"}
-          <!-- Phones hide the Playground's tab strip so the full height goes to
-               the tab itself, so the header title doubles as the tab picker
-               there. Wider screens keep the strip and a plain title. -->
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger
-              class="hover:bg-muted -mx-1 flex min-w-0 items-center gap-1 rounded-md px-1 py-1 sm:hidden"
-              aria-label="切换测试标签页"
-            >
-              <span class="truncate text-sm font-semibold">{playgroundTabLabel}</span>
-              <ChevronDown class="text-muted-foreground size-4 shrink-0" />
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="start" class="min-w-44">
-              {#each playgroundTabs as tab (tab.id)}
-                <DropdownMenu.Item class="gap-2 py-2 text-base" onSelect={() => selectedPlaygroundTab.set(tab.id)}>
-                  <Check
-                    class="size-4 {$selectedPlaygroundTab === tab.id ? '' : 'invisible'}"
-                  />
-                  {tab.label}
-                </DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-          <h2 class="hidden truncate text-sm font-semibold sm:block">{sectionTitle}</h2>
-        {:else}
-          <h2 class="truncate text-sm font-semibold">{sectionTitle}</h2>
-          {#if $currentRoute === "/performance"}
-            <a
-              href="https://github.com/mostlygeek/llama-swap/discussions/771"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="性能监控为实验性功能，欢迎在 GitHub 讨论 #771 反馈。"
-              class="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
-            >
-              <FlaskConical class="size-3.5" aria-label="实验性功能" />
-              <span class="hidden min-[400px]:inline"
-                >实验性<span class="hidden sm:inline"> · 欢迎反馈</span></span
-              >
-            </a>
-          {/if}
-        {/if}
-        <div class="ml-auto flex items-center gap-2.5">
-          {#if $profiles.length > 0}
-            <div class="flex items-center gap-2">
-              <span class="text-muted-foreground hidden text-xs sm:inline">配置方案</span>
-              <Select.Root
-                type="single"
-                value={$activeProfile ?? noProfileValue}
-                onValueChange={(value) => value && void handleProfileChange(value)}
-              >
-                <Select.Trigger
-                  class="h-8 w-40 bg-background/70 text-xs"
-                  aria-label="当前配置方案"
-                  disabled={$pendingProfileSwitch !== undefined}
-                >
-                  {$activeProfile ?? "无"}
-                </Select.Trigger>
-                <Select.Content>
-                  <Select.Item value={noProfileValue}>无</Select.Item>
-                  {#each $profiles as profile (profile.id)}
-                    <Select.Item value={profile.id}>{profile.id}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          {/if}
-          <ConnectionStatus showLabel={true} />
-        </div>
-      </header>
+<GlobalBanner bind:height={bannerHeight} />
+<Sidebar.Provider
+	class="pt-(--banner-h)"
+	style="--banner-h: {bannerHeight}px;"
+	open={$sidebarOpen}
+	onOpenChange={(v) => sidebarOpen.set(v)}
+	width={$sidebarWidth}
+	onWidthChange={(w) => sidebarWidth.set(w)}
+>
+	<AppSidebar />
+	<Sidebar.Inset class="h-[calc(100vh-var(--banner-h))] min-w-0 overflow-hidden">
+		<Topbar onOpenPalette={() => void togglePalette()} />
 
-      <main class="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
-        <div class="h-full" class:hidden={$currentRoute !== "/playground"}>
-          {#if PlaygroundComponent}
-            <PlaygroundComponent />
-          {:else}
-            <RouteLoading />
-          {/if}
-        </div>
-        {#if $helpAgentEnabled}
-          <div class="h-full" class:hidden={$currentRoute !== "/help"}>
-            {#if HelpComponent}
-              <HelpComponent />
-            {:else}
-              <RouteLoading />
-            {/if}
-          </div>
-        {/if}
-        <div class="h-full" class:hidden={$currentRoute === "/playground" || $currentRoute === "/help"}>
-          <Router {routes} on:routeLoaded={handleRouteLoaded} />
-        </div>
-      </main>
-    </Sidebar.Inset>
-  </Sidebar.Provider>
+		<!-- No padding here: PageContainer owns the page padding now (4.2). -->
+		<main bind:this={mainEl} class="min-h-0 flex-1 overflow-auto">
+			{#if PlaygroundComponent}
+				<div class="h-full" hidden={$currentRoute !== "/playground"}>
+					<PlaygroundComponent />
+				</div>
+			{:else if $currentRoute === "/playground"}
+				<RouteLoading />
+			{/if}
+
+			{#if $helpAgentEnabled && HelpComponent}
+				<div class="h-full" hidden={$currentRoute !== "/help"}>
+					<HelpComponent />
+				</div>
+			{:else if $helpAgentEnabled && $currentRoute === "/help"}
+				<RouteLoading />
+			{/if}
+
+			<div class="h-full" class:hidden={isKeepAliveRoute} bind:this={routedEl}>
+				<Router routes={routerRoutes} on:routeLoaded={handleRouteLoaded} />
+			</div>
+		</main>
+	</Sidebar.Inset>
+</Sidebar.Provider>
+
+<!-- The Toaster sits outside Sidebar.Provider, whose Tooltip.Provider does not
+     reach it; its close button is a tooltip trigger and needs its own. -->
+<Tooltip.Provider delayDuration={0}>
+	<Toaster />
 </Tooltip.Provider>
+{#if Palette}
+	<Palette bind:open={paletteOpen} />
+{/if}

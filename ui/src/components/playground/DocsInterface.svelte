@@ -508,11 +508,11 @@
   </div>
 
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先在配置中添加模型后再开始对话。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先在配置中添加模型后再开始对话。" />
   {:else if toolsLoaded && toolDefs.length === 0}
     <EmptyState
-      full
-      message="当前服务端未建立文档索引，因此文档检索工具暂不可用。"
+      class="h-full"
+      title="当前服务端未建立文档索引，因此文档检索工具暂不可用。"
     />
   {:else}
     <!-- Messages area -->
@@ -524,7 +524,7 @@
       {#if messages.length === 0 && conversation.loading}
         <!-- restoring the last conversation: no suggestions flash -->
       {:else if messages.length === 0}
-        <EmptyState full>
+        <EmptyState class="h-full">
           <div class="w-full max-w-2xl px-4 text-center">
             <p class="text-foreground text-base font-semibold">向 llama-swap 文档助手咨询配置与使用问题</p>
             <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
@@ -538,7 +538,7 @@
                   disabled={!canSend}
                   onclick={() => ask(suggestion.question)}
                 >
-                  <span class="text-primary/80 font-mono text-[11px] font-medium tabular-nums">#{suggestion.number}</span>
+                  <span class="text-primary/80 font-mono text-xs font-medium tabular-nums">#{suggestion.number}</span>
                   <span class="mt-1 leading-snug font-medium text-foreground">{suggestion.question}</span>
                 </button>
               {/each}
@@ -602,8 +602,8 @@
     <!-- Input area -->
     <div class="mx-auto w-full max-w-3xl shrink-0 px-1 sm:px-2">
       {#if showJinjaHint}
-        <div class="mb-2 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-          <TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div class="mb-2 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 p-2 text-xs">
+          <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" />
           <div class="min-w-0 flex-1">
             模型直接用文字描述了工具调用而未实际触发。较新的 llama-server 默认启用 <code class="font-mono">--jinja</code>，但旧版本需要手动添加该参数。详情请参考 <span class="font-mono">guides/model-runtime/writing-cmd</span> 指南（可直接在此提问）。
           </div>

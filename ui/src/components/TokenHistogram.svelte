@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { HistogramData } from "../lib/types";
+  import { StatusBadge } from "./kit/index.js";
 
   interface Props {
     data: HistogramData;
@@ -49,7 +50,7 @@
 
   const percentileMarks = $derived([
     { key: "p50", label: "P50", value: data.p50, tone: "text-primary" },
-    { key: "p95", label: "P95", value: data.p95, tone: "text-amber-600 dark:text-amber-400" },
+    { key: "p95", label: "P95", value: data.p95, tone: "text-warning-fg" },
     { key: "p99", label: "P99", value: data.p99, tone: "text-muted-foreground" },
   ]);
 
@@ -93,7 +94,7 @@
   {#if width > 0}
     {#if hoveredInfo}
       <div
-        class="bg-popover/95 text-popover-foreground pointer-events-none absolute -top-1 z-10 -translate-x-1/2 rounded-lg border border-border/80 px-2.5 py-1 text-[11px] whitespace-nowrap shadow-md backdrop-blur-xs"
+        class="bg-popover/95 text-popover-foreground pointer-events-none absolute -top-1 z-10 -translate-x-1/2 rounded-lg border border-border/80 px-2.5 py-1 text-xs whitespace-nowrap shadow-md backdrop-blur-xs"
         style:left="{hoveredInfo.pct}%"
       >
         <span class="font-mono font-medium tabular-nums">
@@ -125,7 +126,7 @@
           stroke-dasharray={count === 0 ? undefined : "2 3"}
           stroke-width="1"
         />
-        <text x={pad.left - 8} {y} dy="0.32em" text-anchor="end" class="fill-muted-foreground text-[10px] tabular-nums">
+        <text x={pad.left - 8} {y} dy="0.32em" text-anchor="end" class="fill-muted-foreground text-xs tabular-nums">
           {count}
         </text>
       {/each}
@@ -170,39 +171,40 @@
       />
 
       {#each xTicks as tick (tick.x)}
-        <text x={tick.x} y={height - 14} text-anchor="middle" class="fill-muted-foreground text-[10px] tabular-nums">
+        <text x={tick.x} y={height - 14} text-anchor="middle" class="fill-muted-foreground text-xs tabular-nums">
           {tick.label}
         </text>
       {/each}
-      <text x={width - pad.right} y={height - 2} text-anchor="end" class="fill-muted-foreground/80 text-[10px]">
+      <text x={width - pad.right} y={height - 2} text-anchor="end" class="fill-muted-foreground/80 text-xs">
         {unit}
       </text>
 
       {#if lowClipped}
-        <text x={pad.left + 2} y={pad.top + 8} class="fill-muted-foreground text-[10px]">
+        <text x={pad.left + 2} y={pad.top + 8} class="fill-muted-foreground text-xs">
           &lt;{data.out_low}
         </text>
       {/if}
       {#if highClipped}
-        <text x={width - pad.right - 2} y={pad.top + 8} text-anchor="end" class="fill-muted-foreground text-[10px]">
+        <text x={width - pad.right - 2} y={pad.top + 8} text-anchor="end" class="fill-muted-foreground text-xs">
           {data.out_high}&gt;
         </text>
       {/if}
     </svg>
 
-    <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+    <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
       {#each percentileMarks as mark (mark.key)}
-        <span class="bg-muted/60 border-border/60 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 tabular-nums">
+        <StatusBadge tone="neutral" size="sm" class="gap-1.5 tabular-nums">
           <span
             class="inline-block h-0 w-2.5 border-t-[1.5px] border-dashed"
             style="border-color: color-mix(in oklch, var(--foreground) 60%, transparent)"
+            aria-hidden="true"
           ></span>
           <span class="text-muted-foreground">{mark.label}</span>
-          <span class="font-medium {mark.tone}">{fmt(mark.value)}</span>
-        </span>
+          <span class="font-medium {mark.tone}">{fmt(mark.value)} {unit}</span>
+        </StatusBadge>
       {/each}
       {#if lowClipped || highClipped}
-        <span class="text-muted-foreground text-[10px]">已按 P1–P99 截取，端点桶含离群值</span>
+        <span class="text-muted-foreground text-xs">已按 P1–P99 截取，端点桶含离群值</span>
       {/if}
     </div>
   {/if}

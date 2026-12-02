@@ -829,7 +829,7 @@
               <!-- Live level against the threshold, on the same scale as the
                    meter by the mic button. -->
               <div class="relative mt-2 h-2 rounded bg-muted overflow-hidden" title="实时麦克风音量，竖线为触发阈值">
-                <div class="h-full bg-green-500 transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
+                <div class="h-full bg-success transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
                 <div class="absolute inset-y-0 w-0.5 bg-foreground" style="left: {Math.min(100, $vadThresholdStore * 800)}%"></div>
               </div>
             {/if}
@@ -866,27 +866,27 @@
   </Dialog.Root>
 
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先添加支持 /v1/realtime 接口的模型。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先添加支持 /v1/realtime 接口的模型。" />
   {:else}
     <!-- Status line -->
     <div class="shrink-0 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
       <span class="flex items-center gap-1.5">
         <span
           class="inline-block size-2 rounded-full {isConnected
-            ? 'bg-green-500'
+            ? 'bg-success'
             : status === 'connecting'
-              ? 'bg-yellow-500 animate-pulse'
+              ? 'bg-warning animate-pulse'
               : status === 'error'
-                ? 'bg-red-500'
+                ? 'bg-destructive'
                 : 'bg-muted-foreground/40'}"
         ></span>
         {isConnected ? "已连接" : status === "connecting" ? "连接中" : status === "error" ? "已断开" : "未连接"}
       </span>
       {#if statusDetail}
-        <span class={status === "error" ? "text-red-500" : ""}>{statusDetail}</span>
+        <span class={status === "error" ? "text-destructive" : ""}>{statusDetail}</span>
       {/if}
       {#if capturing}
-        <span class="flex items-center gap-1.5 text-red-500 font-medium">
+        <span class="flex items-center gap-1.5 text-destructive font-medium">
           ● 正在聆听
           <canvas bind:this={waveEl} class="h-5 w-32" aria-label="录音波形"></canvas>
         </span>
@@ -930,7 +930,7 @@
       {/if}
       {#each turns as turn (turn.id)}
         {#if turn.role === "error"}
-          <div class="text-sm text-red-500 border border-red-500/30 rounded-md px-3 py-2">{turn.text}</div>
+          <div class="text-sm text-destructive border border-destructive/30 rounded-md px-3 py-2">{turn.text}</div>
         {:else}
           <div class="flex {turn.role === 'user' ? 'justify-end' : 'justify-start'}">
             <div
@@ -982,8 +982,8 @@
               <p class="flex items-center gap-1.5">
                 <span
                   class="inline-block size-2 rounded-full transition-colors {waitingToSend
-                    ? 'bg-amber-400'
-                    : 'bg-red-500 animate-pulse'}"
+                    ? 'bg-warning'
+                    : 'bg-destructive animate-pulse'}"
                 ></span>
                 正在聆听
               </p>
@@ -991,7 +991,7 @@
                    emptying toward the right through the pause. -->
               <div class="h-1 rounded-full bg-primary-foreground/20 overflow-hidden" title="发送前剩余等待时间">
                 <div
-                  class="h-full w-full rounded-full origin-right {waitingToSend ? 'bg-amber-400' : 'bg-primary-foreground/80'}"
+                  class="h-full w-full rounded-full origin-right {waitingToSend ? 'bg-warning' : 'bg-primary-foreground/80'}"
                   style="transform: scaleX({sendLeft})"
                 ></div>
               </div>
@@ -1024,7 +1024,7 @@
 
         {#if $micModeStore === "ptt"}
           <Button
-            class="select-none touch-none {capturing ? 'bg-red-600 hover:bg-red-600 text-white' : ''}"
+            class="select-none touch-none {capturing ? 'bg-destructive hover:bg-destructive/90 text-white' : ''}"
             disabled={!isConnected}
             onpointerdown={(e: PointerEvent) => {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -1049,7 +1049,7 @@
 
         {#if micOn}
           <div class="h-2 w-24 rounded bg-muted overflow-hidden" title="实时麦克风音量">
-            <div class="h-full bg-green-500 transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
+            <div class="h-full bg-success transition-[width] duration-75" style="width: {Math.round(micLevel * 100)}%"></div>
           </div>
         {/if}
       </div>
@@ -1073,7 +1073,7 @@
           {#each events as ev, i (i)}
             <div class="truncate" title={ev.body}>
               <span class="text-muted-foreground">{ev.time}</span>
-              <span class={ev.dir === "out" ? "text-blue-500" : "text-green-600"}>{ev.dir === "out" ? "→" : "←"}</span>
+              <span class={ev.dir === "out" ? "text-info-fg" : "text-success-fg"}>{ev.dir === "out" ? "→" : "←"}</span>
               <span class="font-medium">{ev.type}</span>
               <span class="text-muted-foreground">{ev.body}</span>
             </div>

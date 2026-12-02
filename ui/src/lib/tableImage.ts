@@ -2,7 +2,15 @@
 // in the browser (SVG foreignObject → canvas), so nothing leaves the page and
 // no backend endpoint is required.
 
-import { toBlob } from "html-to-image";
+// html-to-image is loaded on demand (ui-redesign 8.2 item 3): only a screenshot
+// export pulls it in, so it never counts against the ActivityTable chunk.
+type HtmlToImage = typeof import("html-to-image");
+let htmlToImagePromise: Promise<HtmlToImage> | null = null;
+
+function loadHtmlToImage(): Promise<HtmlToImage> {
+  htmlToImagePromise ??= import("html-to-image");
+  return htmlToImagePromise;
+}
 
 /** Default scale factor, matching a retina display for a crisp image. */
 export const DEFAULT_PNG_PIXEL_DENSITY = 2;
@@ -42,6 +50,7 @@ export async function elementToPngBlob(
   element: HTMLElement,
   pixelRatio: number = DEFAULT_PNG_PIXEL_DENSITY
 ): Promise<Blob> {
+  const { toBlob } = await loadHtmlToImage();
   const blob = await toBlob(element, {
     pixelRatio,
     backgroundColor: resolveBackgroundColor(element),

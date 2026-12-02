@@ -251,7 +251,7 @@
 
   <!-- Empty state for no models configured -->
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先在配置中添加支持语音合成的模型。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先在配置中添加支持语音合成的模型。" />
   {:else}
     <!-- Audio display area -->
     <div class="shrink-0 mb-4 bg-background border border-border rounded-md p-4 md:p-6">
@@ -264,7 +264,7 @@
         </div>
       {:else if error}
         <div class="flex items-center justify-center py-8">
-          <div class="text-center text-red-500">
+          <div class="text-center text-destructive">
             <p class="font-medium">错误</p>
             <p class="text-sm mt-1">{error}</p>
           </div>

@@ -1,9 +1,45 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { getBenchmark, getDoctor, getHardware, refreshHardware, runBenchmark } from "../stores/api";
-  import type { BenchmarkState, DoctorReport, HardwareAccelerator, HardwareSnapshot } from "../lib/types";
-  import { formatCapacity } from "../lib/format";
-  import { copyText } from "../lib/clipboard";
+  import { link } from "svelte-spa-router";
+  import {
+    CircleCheck,
+    Cpu,
+    Gauge,
+    HardDrive,
+    Info,
+    Loader2,
+    MemoryStick,
+    Play,
+    RefreshCw,
+    Server,
+    TriangleAlert,
+    XCircle,
+  } from "@lucide/svelte";
+  import { Button } from "$lib/components/ui/button/index.js";
+  import { toast } from "../stores/toast.js";
+  import {
+    getBenchmark,
+    getDoctor,
+    getHardware,
+    performanceEnabled,
+    refreshHardware,
+    runBenchmark,
+  } from "../stores/api";
+  import { connectionState } from "../stores/theme";
+  import {
+    CodeBlock,
+    ErrorState,
+    KeyValueList,
+    PageContainer,
+    PageHeader,
+    Panel,
+    SkeletonRows,
+    SkeletonStat,
+    StatCard,
+    StatusBadge,
+  } from "../components/kit/index.js";
+  import RelativeTime from "../components/shell/RelativeTime.svelte";
+  import type { BenchmarkState, DoctorCheck, HardwareSnapshot } from "../lib/types";
+  import { formatAbsoluteTime, formatCapacity } from "../lib/format";
   import {
     acceleratorKindLabel,
     environmentKindLabel,
@@ -13,91 +49,25 @@
     memoryKindLabel,
     osFamilyLabel,
   } from "../lib/localize";
-  import {
-    AlertTriangle,
-    Check,
-    CheckCircle2,
-    Copy,
-    Cpu,
-    Gauge,
-    HardDrive,
-    Info,
-    MemoryStick,
-    Play,
-    RefreshCw,
-    Server,
-    Stethoscope,
-    XCircle,
-  } from "@lucide/svelte";
-  import { Button } from "$lib/components/ui/button/index.js";
-  import * as Card from "$lib/components/ui/card/index.js";
-  import { Tabs, TabsContent, TabsList, TabsTrigger } from "$lib/components/ui/tabs/index.js";
+  import { createResource } from "../lib/resource";
 
-  let hardware = $state<HardwareSnapshot | null>(null);
-  let benchmark = $state<BenchmarkState | null>(null);
-  let doctor = $state<DoctorReport | null>(null);
-  let doctorRunning = $state(false);
-  let loading = $state(true);
-  let refreshing = $state(false);
-  let benchRunning = $state(false);
-  let benchError = $state("");
-  let error = $state("");
-  let copied = $state(false);
+  // 数据缓存 5 分钟（ui-redesign 8.3）：5 分钟内离开再进入不重新请求；
+  // "刷新"与"重新体检"按钮强制刷新。
+  const STALE_MS = 5 * 60_000;
+  const hardwareRes = createResource<HardwareSnapshot>("hardware", () => getHardware(), { staleMs: STALE_MS });
+  const benchmarkRes = createResource<BenchmarkState>("benchmark", () => getBenchmark(), { staleMs: STALE_MS });
+  const doctorRes = createResource("doctor", () => getDoctor(), { staleMs: STALE_MS });
 
-  onMount(async () => {
-    try {
-      const [hwSnap, benchState, docReport] = await Promise.all([
-        getHardware(),
-        getBenchmark().catch(() => null),
-        getDoctor().catch(() => null),
-      ]);
-      hardware = hwSnap;
-      benchmark = benchState;
-      doctor = docReport;
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "硬件检测不可用";
-    } finally {
-      loading = false;
-    }
-  });
+  // 测速完成后立即展示 POST 返回的新结果，并在后台同步资源缓存。
+  let benchOverride = $state<BenchmarkState | null>(null);
+  let hardwareOverride = $state<HardwareSnapshot | null>(null);
 
-  async function handleRunDoctor() {
-    doctorRunning = true;
-    try {
-      doctor = await getDoctor();
-    } catch (cause) {
-      console.error(cause);
-    } finally {
-      doctorRunning = false;
-    }
-  }
+  let benchStarting = $state(false);
+  let hardwareRefreshing = $state(false);
 
-  async function handleRefreshHardware() {
-    refreshing = true;
-    error = "";
-    try {
-      hardware = await refreshHardware();
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : "刷新硬件信息失败";
-    } finally {
-      refreshing = false;
-    }
-  }
-
-  async function handleRunBenchmark() {
-    benchRunning = true;
-    benchError = "";
-    try {
-      benchmark = await runBenchmark();
-      if (benchmark.result?.hardware) {
-        hardware = benchmark.result.hardware;
-      }
-    } catch (cause) {
-      benchError = cause instanceof Error ? cause.message : "性能测速失败";
-    } finally {
-      benchRunning = false;
-    }
-  }
+  const benchmark = $derived(benchOverride ?? $benchmarkRes.data ?? null);
+  const hardware = $derived(hardwareOverride ?? $hardwareRes.data ?? null);
+  const benchRunning = $derived(Boolean(benchmark?.running) || benchStarting);
 
   function shown(value: string | number | null | undefined): string {
     return value === null || value === undefined || value === "" ? "未检测到" : String(value);
@@ -115,27 +85,27 @@
     return snapshot.system.family ? `${device} (${snapshot.system.family})` : device;
   }
 
-  function acceleratorTitle(accelerator: HardwareAccelerator): string {
-    return accelerator.model ?? `${acceleratorKindLabel(accelerator.kind)} ${accelerator.index + 1}`;
-  }
-
   function environmentLabel(snapshot: HardwareSnapshot): string {
     return `${environmentKindLabel(snapshot.environment.kind)}${snapshot.environment.name ? ` (${snapshot.environment.name})` : ""}${snapshot.environment.version ? ` ${snapshot.environment.version}` : ""}`;
   }
 
-  function driverLabel(accelerator: HardwareAccelerator): string {
+  function acceleratorTitle(accelerator: HardwareSnapshot["accelerators"][number]): string {
+    return accelerator.model ?? `${acceleratorKindLabel(accelerator.kind)} ${accelerator.index + 1}`;
+  }
+
+  function driverLabel(accelerator: HardwareSnapshot["accelerators"][number]): string {
     return accelerator.driver
       ? [accelerator.driver.name, accelerator.driver.version].filter(Boolean).join(" ") || "未检测到"
       : "未检测到";
   }
 
-  function powerLabel(accelerator: HardwareAccelerator): string {
+  function powerLabel(accelerator: HardwareSnapshot["accelerators"][number]): string {
     if (accelerator.power_limit_watts !== null) return `${accelerator.power_limit_watts} W`;
     if (accelerator.nominal_power_watts !== null) return `${accelerator.nominal_power_watts} W (标称 SoC 功耗)`;
     return "未检测到";
   }
 
-  function acceleratorSummary(accelerator: HardwareAccelerator): string[] {
+  function acceleratorSummary(accelerator: HardwareSnapshot["accelerators"][number]): string[] {
     return [
       `加速卡 ${accelerator.index + 1}: ${acceleratorTitle(accelerator)}`,
       `  类型: ${acceleratorKindLabel(accelerator.kind)}`,
@@ -178,287 +148,329 @@
     ].join("\n");
   }
 
-  let summary = $derived(hardware ? hardwareSummary(hardware) : "");
+  const systemItems = $derived.by(() => {
+    if (!hardware) return [];
+    return [
+      { label: "设备型号", value: systemLabel(hardware) },
+      { label: "指令集架构", value: hardware.architecture.name, mono: true },
+      { label: "运行环境", value: environmentLabel(hardware) },
+      { label: "CPU 型号", value: shown(hardware.cpu.model), mono: true },
+      { label: "CPU 厂商", value: shown(hardware.cpu.vendor) },
+      { label: "插槽 / 核心 / 线程", value: `${shown(hardware.cpu.socket_count)} / ${shown(hardware.cpu.physical_core_count)} / ${shown(hardware.cpu.logical_thread_count)}` },
+    ];
+  });
 
-  async function copySummary() {
-    if (await copyText(summary)) {
-      copied = true;
-      window.setTimeout(() => (copied = false), 2000);
+  const memoryOsItems = $derived.by(() => {
+    if (!hardware) return [];
+    return [
+      { label: "操作系统", value: osLabel(hardware) },
+      { label: "内核版本", value: shown(hardware.operating_system.kernel), mono: true },
+      { label: "系统内存", value: formatCapacity(hardware.memory.capacity_bytes) },
+      { label: "采集时间", value: formatAbsoluteTime(hardware.captured_at) },
+    ];
+  });
+
+  async function handleRefresh(): Promise<void> {
+    hardwareRefreshing = true;
+    try {
+      // 保留原有的服务端重新采集行为，再让缓存资源同步到最新快照。
+      const [snapshot] = await Promise.all([refreshHardware(), benchmarkRes.refresh(true)]);
+      hardwareOverride = snapshot;
+      void hardwareRes.refresh(true);
+      if ($benchmarkRes.error) toast.error(`刷新测速结果失败：${$benchmarkRes.error.message}`);
+      else toast.success("硬件信息已刷新");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? `刷新硬件信息失败：${cause.message}` : "刷新硬件信息失败");
+    } finally {
+      hardwareRefreshing = false;
     }
   }
+
+  async function handleDoctor(): Promise<void> {
+    await doctorRes.refresh(true);
+    if ($doctorRes.error) toast.error(`重新体检失败：${$doctorRes.error.message}`);
+  }
+
+  async function handleBenchmark(): Promise<void> {
+    benchStarting = true;
+    try {
+      const state = await runBenchmark();
+      benchOverride = state;
+      if (state.result?.hardware) {
+        hardwareOverride = state.result.hardware;
+        // 后台同步缓存：离开页面 5 分钟内再进入也能看到测速后的快照。
+        void hardwareRes.refresh(true);
+      }
+      void benchmarkRes.refresh(true);
+      toast.success("性能测速完成");
+    } catch (cause) {
+      toast.error(cause instanceof Error ? `性能测速失败：${cause.message}` : "性能测速失败");
+    } finally {
+      benchStarting = false;
+    }
+  }
+
+  const checkIcons: Record<DoctorCheck["status"], typeof CircleCheck> = {
+    pass: CircleCheck,
+    warn: TriangleAlert,
+    fail: XCircle,
+    info: Info,
+  };
+
+  const checkIconClasses: Record<DoctorCheck["status"], string> = {
+    pass: "text-success",
+    warn: "text-warning",
+    fail: "text-destructive",
+    info: "text-info",
+  };
+
+  const checkStatusLabels: Record<DoctorCheck["status"], string> = {
+    pass: "通过",
+    warn: "警告",
+    fail: "失败",
+    info: "提示",
+  };
 </script>
 
-<div class="mx-auto flex w-full max-w-[1600px] flex-col gap-4 pb-8">
-  <Card.Root class="gap-0 py-0">
-    <Card.Header class="flex flex-row flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
-      <div class="flex items-center gap-3">
-        <span class="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/20">
-          <Cpu class="size-4.5" />
+<PageContainer layout="dashboard">
+  <PageHeader title="硬件体检" description="主机硬件画像、加速设备识别、系统就绪度诊断以及算力吞吐测速。" icon={Cpu}>
+    {#snippet meta()}
+      {#if $connectionState === "disconnected"}
+        <StatusBadge tone="neutral" size="sm">数据可能已过期</StatusBadge>
+      {/if}
+      {#if hardwareRefreshing || $hardwareRes.refreshing || $benchmarkRes.refreshing}
+        <span class="inline-flex items-center gap-1.5">
+          <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+          正在刷新…
         </span>
-        <div>
-          <h2 class="text-base font-semibold">硬件体检与基准测试</h2>
-          <p class="text-muted-foreground mt-0.5 text-xs">
-            主机硬件画像、加速设备识别、系统就绪度诊断以及算力吞吐测速。
-          </p>
-        </div>
-      </div>
-      <div class="flex items-center gap-2">
-        <Button variant="outline" size="sm" disabled={refreshing || loading} onclick={handleRefreshHardware}>
-          <RefreshCw class={["mr-1.5 size-3.5", refreshing && "animate-spin"]} />
-          {refreshing ? "检测中…" : "重新检测"}
-        </Button>
-        <Button size="sm" disabled={benchRunning || loading} onclick={handleRunBenchmark}>
-          <Play class="mr-1.5 size-3.5" />
-          {benchRunning ? "测速中…" : "运行性能测速"}
-        </Button>
-      </div>
-    </Card.Header>
-  </Card.Root>
+      {:else if hardware}
+        <span>采集于 <RelativeTime ts={hardware.captured_at} /></span>
+      {/if}
+    {/snippet}
+    {#snippet actions()}
+      <Button variant="outline" size="sm" disabled={hardwareRefreshing || $hardwareRes.refreshing} onclick={handleRefresh}>
+        <RefreshCw class="size-3.5" />
+        刷新
+      </Button>
+      <Button size="sm" disabled={benchRunning} onclick={handleBenchmark}>
+        {#if benchRunning}
+          <Loader2 class="size-3.5 animate-spin" />
+        {:else}
+          <Play class="size-3.5" />
+        {/if}
+        {benchRunning ? "测速中…" : "性能测速"}
+      </Button>
+    {/snippet}
+  </PageHeader>
 
-  {#if benchError}
-    <div class="border-destructive/40 bg-destructive/8 text-destructive rounded-xl border px-4 py-3 text-sm">{benchError}</div>
-  {/if}
-
-  {#if benchmark?.completed && benchmark.result}
+  {#if $benchmarkRes.data === undefined && $benchmarkRes.loading}
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <SkeletonStat />
+      <SkeletonStat />
+      <SkeletonStat />
+      <SkeletonStat />
+    </div>
+  {:else if benchmark?.result}
     {@const b = benchmark.result}
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="flex flex-row items-center justify-between border-b border-border/70 px-4 py-3">
-        <div class="flex items-center gap-2">
-          <Gauge class="text-primary size-4" />
-          <Card.Title class="text-sm font-semibold">机器性能体检结果</Card.Title>
-          <span class="bg-primary/10 text-primary rounded-full px-2 py-0.5 text-[11px] font-medium">
-            {inferenceTierLabel(b.inference_capacity.tier)}
-          </span>
-        </div>
-        <span class="text-muted-foreground text-xs tabular-nums">耗时 {b.duration_ms} ms</span>
-      </Card.Header>
-      <Card.Content class="p-4">
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div class="bg-muted/35 border-border/60 rounded-xl border p-3.5">
-            <div class="flex items-center justify-between text-xs text-muted-foreground">
-              <span>CPU 算力 ({b.cpu.threads} 线程)</span>
-              <Cpu class="size-3.5 opacity-70" />
-            </div>
-            <div class="mt-2 text-xl font-bold tracking-tight tabular-nums">
-              {b.cpu.gflops_estimate.toFixed(2)} <span class="text-muted-foreground text-xs font-normal">GFLOPS</span>
-            </div>
-          </div>
-          <div class="bg-muted/35 border-border/60 rounded-xl border p-3.5">
-            <div class="flex items-center justify-between text-xs text-muted-foreground">
-              <span>内存拷贝带宽</span>
-              <MemoryStick class="size-3.5 opacity-70" />
-            </div>
-            <div class="mt-2 text-xl font-bold tracking-tight tabular-nums">
-              {b.memory.bandwidth_gb_s.toFixed(2)} <span class="text-muted-foreground text-xs font-normal">GB/s</span>
-            </div>
-          </div>
-          <div class="bg-muted/35 border-border/60 rounded-xl border p-3.5">
-            <div class="flex items-center justify-between text-xs text-muted-foreground">
-              <span>磁盘顺序读写</span>
-              <HardDrive class="size-3.5 opacity-70" />
-            </div>
-            <div class="mt-2 text-sm font-bold tabular-nums">
-              {#if b.disk.error}
-                <span class="text-destructive">{b.disk.error}</span>
-              {:else}
-                写 {b.disk.write_mb_s.toFixed(0)} MB/s <span class="text-muted-foreground mx-1 font-normal">·</span> 读 {b.disk.read_mb_s.toFixed(0)} MB/s
-              {/if}
-            </div>
-          </div>
-          <div class="bg-muted/35 border-border/60 rounded-xl border p-3.5">
-            <div class="flex items-center justify-between text-xs text-muted-foreground">
-              <span>推荐本地模型规模</span>
-              <Server class="size-3.5 opacity-70" />
-            </div>
-            <div class="mt-2 text-sm font-bold tabular-nums">
-              Q4 最大约 {b.inference_capacity.recommended_max_q4_b.toFixed(0)}B <span class="text-muted-foreground mx-1 font-normal">·</span> Q8 约 {b.inference_capacity.recommended_max_q8_b.toFixed(0)}B
-            </div>
-          </div>
-        </div>
-        <p class="text-muted-foreground mt-3 text-xs">
-          {formatInferenceCapacitySummary(b.inference_capacity)}
-        </p>
-      </Card.Content>
-    </Card.Root>
-  {/if}
-
-  {#if doctor}
-    <Card.Root class="gap-0 py-0">
-      <Card.Header class="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <Stethoscope class="text-primary size-4" />
-          <Card.Title class="text-sm font-semibold">系统就绪度自检</Card.Title>
-          <div class="flex items-center gap-1.5 text-[11px] tabular-nums">
-            <span class="rounded-full bg-emerald-500/12 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300">{doctor.summary.pass} 通过</span>
-            {#if doctor.summary.warn > 0}
-              <span class="rounded-full bg-amber-500/12 px-2 py-0.5 font-medium text-amber-700 dark:text-amber-300">{doctor.summary.warn} 警告</span>
-            {/if}
-            {#if doctor.summary.fail > 0}
-              <span class="bg-destructive/12 text-destructive rounded-full px-2 py-0.5 font-medium">{doctor.summary.fail} 失败</span>
-            {/if}
-          </div>
-        </div>
-        <Button variant="outline" size="sm" class="h-7 text-xs" disabled={doctorRunning} onclick={handleRunDoctor}>
-          <RefreshCw class={["mr-1 size-3", doctorRunning && "animate-spin"]} />
-          {doctorRunning ? "检查中…" : "重新自检"}
-        </Button>
-      </Card.Header>
-      <Card.Content class="grid gap-2.5 p-4 sm:grid-cols-2">
-        {#each doctor.checks as rawChk (rawChk.id)}
-          {@const chk = localizeDoctorCheck(rawChk)}
-          {@const badgeClass =
-            chk.status === "pass"
-              ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-              : chk.status === "warn"
-                ? "bg-amber-500/12 text-amber-700 dark:text-amber-300"
-                : chk.status === "fail"
-                  ? "bg-destructive/12 text-destructive"
-                  : "bg-sky-500/12 text-sky-700 dark:text-sky-300"}
-          <div class="border-border/70 bg-muted/20 rounded-xl border p-3 text-xs">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 font-semibold">
-                {#if chk.status === "pass"}
-                  <CheckCircle2 class="size-3.5 shrink-0 text-emerald-500" />
-                {:else if chk.status === "warn"}
-                  <AlertTriangle class="size-3.5 shrink-0 text-amber-500" />
-                {:else if chk.status === "fail"}
-                  <XCircle class="text-destructive size-3.5 shrink-0" />
-                {:else}
-                  <Info class="size-3.5 shrink-0 text-sky-500" />
-                {/if}
-                <span>{chk.localizedName}</span>
-              </div>
-              <span class={`rounded-full px-2 py-0.5 text-[11px] font-medium ${badgeClass}`}>
-                {chk.status === "pass" ? "通过" : chk.status === "warn" ? "警告" : chk.status === "fail" ? "失败" : "提示"}
-              </span>
-            </div>
-            {#if chk.localizedValue}
-              <div class="mt-1.5 font-mono text-xs font-medium tabular-nums">{chk.localizedValue}</div>
-            {/if}
-            <p class="text-muted-foreground mt-1 leading-relaxed">{chk.localizedDetail}</p>
-            {#if chk.localizedRecommendation}
-              <p class="mt-1.5 rounded-md bg-amber-500/10 px-2 py-1 text-amber-700 dark:text-amber-300">
-                建议：{chk.localizedRecommendation}
-              </p>
-            {/if}
-          </div>
-        {/each}
-      </Card.Content>
-    </Card.Root>
-  {/if}
-
-  {#if loading}
-    <Card.Root class="p-6 text-sm text-muted-foreground">正在加载硬件画像…</Card.Root>
-  {:else if error || !hardware}
-    <Card.Root class="border-destructive/40 p-6">
-      <h4 class="font-semibold text-destructive">硬件检测不可用</h4>
-      <p class="mt-1 text-sm text-muted-foreground">{error || "启动时未能采集到硬件快照。"}</p>
-    </Card.Root>
+    {@const cap = b.inference_capacity}
+    <div class="flex flex-col gap-2">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="CPU 算力"
+          value={b.cpu.gflops_estimate.toFixed(2)}
+          unit="GFLOPS"
+          icon={Cpu}
+          hint={`${b.cpu.threads} 线程 · 耗时 ${(b.cpu.duration_ms / 1000).toFixed(2)} s`}
+        />
+        <StatCard
+          label="内存拷贝带宽"
+          value={b.memory.bandwidth_gb_s.toFixed(2)}
+          unit="GB/s"
+          icon={MemoryStick}
+          hint={`缓冲 ${formatCapacity(b.memory.buffer_bytes)}`}
+        />
+        {#if b.disk.error}
+          <StatCard label="磁盘顺序读写" value="未完成" tone="destructive" icon={HardDrive} hint={b.disk.error} />
+        {:else}
+          <StatCard
+            label="磁盘顺序读写"
+            value={b.disk.write_mb_s.toFixed(0)}
+            unit="MB/s 写"
+            icon={HardDrive}
+            hint={`顺序读 ${b.disk.read_mb_s.toFixed(0)} MB/s`}
+          />
+        {/if}
+        <StatCard label="推荐本地模型规模" value={cap.recommended_max_q4_b.toFixed(0)} unit="B (Q4)" icon={Server} tone="brand">
+          {#snippet hint()}
+            <span>Q8 约 {cap.recommended_max_q8_b.toFixed(0)}B · <a href="/models" use:link class="text-primary hover:underline">查看模型 →</a></span>
+          {/snippet}
+        </StatCard>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <span class="text-muted-foreground">
+          {inferenceTierLabel(cap.tier)} · {formatInferenceCapacitySummary(cap)} · 测速耗时 {b.duration_ms} ms
+        </span>
+        {#if $performanceEnabled}
+          <a href="/performance" use:link class="text-primary hover:underline">在性能监控中查看实时指标 →</a>
+        {/if}
+      </div>
+    </div>
+  {:else if $benchmarkRes.error}
+    <Panel title="推理容量">
+      <ErrorState
+        title="测速结果不可用"
+        message={`加载测速结果失败：${$benchmarkRes.error.message}`}
+        onretry={() => void benchmarkRes.refresh(true)}
+      />
+    </Panel>
   {:else}
-    <Tabs value="overview">
-      <TabsList variant="line">
-        <TabsTrigger value="overview">硬件概览</TabsTrigger>
-        <TabsTrigger value="summary">纯文本摘要</TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="overview" class="mt-4 space-y-4">
-        <div class="grid gap-4 lg:grid-cols-2">
-          <Card.Root class="gap-0 py-0">
-            <Card.Header class="border-b border-border/70 px-4 py-3">
-              <Card.Title class="text-sm font-semibold">系统信息</Card.Title>
-            </Card.Header>
-            <Card.Content class="p-4">
-              <dl class="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2.5 text-sm">
-                <dt class="text-muted-foreground">操作系统</dt><dd class="font-medium">{osLabel(hardware)}</dd>
-                <dt class="text-muted-foreground">设备型号</dt><dd class="font-medium">{systemLabel(hardware)}</dd>
-                <dt class="text-muted-foreground">内核版本</dt><dd class="font-mono text-xs">{shown(hardware.operating_system.kernel)}</dd>
-                <dt class="text-muted-foreground">指令集架构</dt><dd class="font-mono text-xs">{hardware.architecture.name}</dd>
-                <dt class="text-muted-foreground">运行环境</dt><dd>{environmentLabel(hardware)}</dd>
-                <dt class="text-muted-foreground">系统内存</dt><dd class="font-semibold tabular-nums">{formatCapacity(hardware.memory.capacity_bytes)}</dd>
-              </dl>
-            </Card.Content>
-          </Card.Root>
-
-          <Card.Root class="gap-0 py-0">
-            <Card.Header class="border-b border-border/70 px-4 py-3">
-              <Card.Title class="text-sm font-semibold">处理器 (CPU)</Card.Title>
-            </Card.Header>
-            <Card.Content class="p-4">
-              <dl class="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-2.5 text-sm">
-                <dt class="text-muted-foreground">型号</dt><dd class="font-medium">{shown(hardware.cpu.model)}</dd>
-                <dt class="text-muted-foreground">厂商</dt><dd>{shown(hardware.cpu.vendor)}</dd>
-                <dt class="text-muted-foreground">物理插槽</dt><dd class="tabular-nums">{shown(hardware.cpu.socket_count)}</dd>
-                <dt class="text-muted-foreground">物理核心</dt><dd class="tabular-nums">{shown(hardware.cpu.physical_core_count)}</dd>
-                <dt class="text-muted-foreground">逻辑线程</dt><dd class="tabular-nums">{shown(hardware.cpu.logical_thread_count)}</dd>
-              </dl>
-            </Card.Content>
-          </Card.Root>
+    <Panel>
+      <div class="flex flex-col items-center gap-2 px-4 py-8 text-center">
+        <Gauge class="text-subtle-foreground size-10" aria-hidden="true" />
+        <div class="text-sm font-medium">还没有测速结果</div>
+        <div class="text-muted-foreground max-w-sm text-xs">
+          运行一次测速来估算 CPU 算力、内存带宽、磁盘读写和推荐的本地模型规模。
         </div>
-
-        <Card.Root class="gap-0 py-0">
-          <Card.Header class="flex flex-row items-center justify-between border-b border-border/70 px-4 py-3">
-            <Card.Title class="text-sm font-semibold">加速设备 (GPU / NPU)</Card.Title>
-            <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
-              共检测到 {hardware.accelerators.length} 个
-            </span>
-          </Card.Header>
-          <Card.Content class="p-4">
-            {#if hardware.accelerators.length === 0}
-              <div class="bg-muted/25 text-muted-foreground rounded-xl border border-dashed py-8 text-center text-sm">
-                未检测到或当前进程未暴露任何加速设备。
-              </div>
+        <div class="mt-1">
+          <Button size="sm" disabled={benchRunning} onclick={handleBenchmark}>
+            {#if benchRunning}
+              <Loader2 class="size-3.5 animate-spin" />
             {:else}
-              <div class="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                {#each hardware.accelerators as accelerator (accelerator.index)}
-                  <article class="border-border/70 bg-muted/25 rounded-xl border p-3.5">
-                    <div class="mb-3 flex items-start justify-between gap-2">
-                      <div>
-                        <h5 class="text-sm font-semibold">{acceleratorTitle(accelerator)}</h5>
-                        <p class="text-muted-foreground mt-0.5 text-xs">
-                          {shown(accelerator.vendor)} · {acceleratorKindLabel(accelerator.kind)}
-                        </p>
-                      </div>
-                      <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 font-mono text-[11px]">
-                        #{accelerator.index}
-                      </span>
-                    </div>
-                    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-                      <dt class="text-muted-foreground">架构</dt><dd class="font-medium">{shown(accelerator.architecture)}</dd>
-                      <dt class="text-muted-foreground">显存</dt>
-                      <dd class="font-medium tabular-nums">
-                        {accelerator.memory.capacity_bytes ? formatCapacity(accelerator.memory.capacity_bytes) : "未检测到"} ({memoryKindLabel(accelerator.memory.kind)})
-                      </dd>
-                      <dt class="text-muted-foreground">驱动</dt><dd>{driverLabel(accelerator)}</dd>
-                      <dt class="text-muted-foreground">功耗</dt><dd class="tabular-nums">{powerLabel(accelerator)}</dd>
-                    </dl>
-                  </article>
-                {/each}
-              </div>
+              <Play class="size-3.5" />
             {/if}
-          </Card.Content>
-        </Card.Root>
-      </TabsContent>
-
-      <TabsContent value="summary" class="mt-4">
-        <Card.Root class="gap-3 p-4">
-          <div class="flex items-center justify-between gap-4">
-            <p class="text-sm text-muted-foreground">适合用于问题反馈或技术支持沟通的纯文本硬件摘要。</p>
-            <Button variant="outline" size="sm" onclick={copySummary} title="复制硬件摘要">
-              {#if copied}
-                <Check /> 已复制
-              {:else}
-                <Copy /> 复制摘要
-              {/if}
-            </Button>
-          </div>
-          <textarea
-            class="min-h-112 w-full resize-y rounded-xl border border-border/80 bg-muted/25 p-3.5 font-mono text-xs leading-5"
-            aria-label="硬件文本摘要"
-            readonly
-            value={summary}
-          ></textarea>
-        </Card.Root>
-      </TabsContent>
-    </Tabs>
+            {benchRunning ? "测速中…" : "性能测速"}
+          </Button>
+        </div>
+      </div>
+    </Panel>
   {/if}
-</div>
+
+  <Panel title="体检" description="系统就绪度自检：内存、交换分区、磁盘空间、监听端口等。">
+    {#snippet actions()}
+      {#if $doctorRes.data}
+        {@const s = $doctorRes.data.summary}
+        <span class="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
+          <span class="text-success-fg inline-flex items-center gap-1">
+            <CircleCheck class="size-3.5" aria-hidden="true" />
+            {s.pass} 通过
+          </span>
+          <span class="text-warning-fg inline-flex items-center gap-1">
+            <TriangleAlert class="size-3.5" aria-hidden="true" />
+            {s.warn} 警告
+          </span>
+          <span class="text-destructive-fg inline-flex items-center gap-1">
+            <XCircle class="size-3.5" aria-hidden="true" />
+            {s.fail} 失败
+          </span>
+        </span>
+      {/if}
+      {#if $doctorRes.refreshing || $doctorRes.loading}
+        <Loader2 class="text-muted-foreground size-3.5 animate-spin" aria-hidden="true" />
+      {/if}
+      <Button variant="outline" size="sm" disabled={$doctorRes.refreshing || $doctorRes.loading} onclick={handleDoctor}>
+        <RefreshCw class="size-3.5" />
+        重新体检
+      </Button>
+    {/snippet}
+
+    {#if $doctorRes.error && !$doctorRes.data}
+      <ErrorState message={`体检失败：${$doctorRes.error.message}`} onretry={handleDoctor} />
+    {:else if !$doctorRes.data && $doctorRes.loading}
+      <SkeletonRows rows={4} />
+    {:else if $doctorRes.data}
+      {#if $doctorRes.data.checks.length === 0}
+        <p class="text-muted-foreground text-sm">没有可用的检查项。</p>
+      {:else}
+        <div class="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+          {#each $doctorRes.data.checks as rawChk (rawChk.id)}
+            {@const chk = localizeDoctorCheck(rawChk)}
+            {@const Icon = checkIcons[chk.status]}
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <Icon class={`size-4 shrink-0 ${checkIconClasses[chk.status]}`} aria-hidden="true" />
+                <span class="truncate text-sm font-medium">{chk.localizedName}</span>
+                <span class={`shrink-0 text-xs ${checkIconClasses[chk.status]}`}>{checkStatusLabels[chk.status]}</span>
+              </div>
+              {#if chk.localizedValue}
+                <div class="mt-1 font-mono text-xs tabular-nums">{chk.localizedValue}</div>
+              {/if}
+              <p class="text-muted-foreground mt-1 text-xs leading-relaxed">{chk.localizedDetail}</p>
+              {#if chk.localizedRecommendation}
+                <p class="text-warning-fg mt-1.5 text-xs">建议：{chk.localizedRecommendation}</p>
+              {/if}
+              {#if chk.status === "warn" || chk.status === "fail"}
+                <a href="/logs" use:link class="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline">
+                  查看日志 <span aria-hidden="true">→</span>
+                </a>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </Panel>
+
+  {#if $hardwareRes.error && !hardware}
+    <Panel title="系统">
+      <ErrorState
+        title="硬件检测不可用"
+        message={`加载硬件信息失败：${$hardwareRes.error.message}`}
+        onretry={() => void hardwareRes.refresh(true)}
+      />
+    </Panel>
+  {:else if !hardware}
+    <div class="grid gap-4 lg:grid-cols-2">
+      <Panel title="系统"><SkeletonRows rows={5} /></Panel>
+      <Panel title="内存与操作系统"><SkeletonRows rows={4} /></Panel>
+    </div>
+  {:else if hardware}
+    <div class="grid gap-4 lg:grid-cols-2">
+      <Panel title="系统">
+        <KeyValueList items={systemItems} />
+      </Panel>
+      <Panel title="内存与操作系统">
+        <KeyValueList items={memoryOsItems} />
+      </Panel>
+    </div>
+
+    <Panel title="加速器" description="检测到的 GPU / NPU 加速设备。">
+      {#if hardware.accelerators.length === 0}
+        <p class="text-muted-foreground text-sm">未检测到或当前进程未暴露任何加速设备。</p>
+      {:else}
+        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {#each hardware.accelerators as accelerator (accelerator.index)}
+            <article class="bg-muted/40 rounded-xl border p-3.5">
+              <div class="mb-2.5 flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <h3 class="truncate text-sm font-semibold">{acceleratorTitle(accelerator)}</h3>
+                  <p class="text-muted-foreground mt-0.5 text-xs">
+                    {shown(accelerator.vendor)} · {acceleratorKindLabel(accelerator.kind)}
+                  </p>
+                </div>
+                <span class="bg-muted text-muted-foreground rounded-md px-2 py-0.5 font-mono text-xs">
+                  #{accelerator.index}
+                </span>
+              </div>
+              <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+                <dt class="text-muted-foreground">架构</dt>
+                <dd class="font-medium">{shown(accelerator.architecture)}</dd>
+                <dt class="text-muted-foreground">显存</dt>
+                <dd class="font-medium tabular-nums">
+                  {accelerator.memory.capacity_bytes ? formatCapacity(accelerator.memory.capacity_bytes) : "未检测到"} ({memoryKindLabel(accelerator.memory.kind)})
+                </dd>
+                <dt class="text-muted-foreground">驱动</dt>
+                <dd>{driverLabel(accelerator)}</dd>
+                <dt class="text-muted-foreground">功耗</dt>
+                <dd class="tabular-nums">{powerLabel(accelerator)}</dd>
+              </dl>
+            </article>
+          {/each}
+        </div>
+      {/if}
+    </Panel>
+
+    <Panel title="摘要" description="适合用于问题反馈或技术支持沟通的纯文本硬件摘要。">
+      <CodeBlock code={hardwareSummary(hardware)} title="hardware.txt" maxHeight="24rem" wrap />
+    </Panel>
+  {/if}
+</PageContainer>

@@ -367,7 +367,7 @@
           {/if}
         </div>
         {#if loraError}
-          <p class="text-xs text-red-500 mb-1">{loraError}</p>
+          <p class="text-xs text-destructive mb-1">{loraError}</p>
         {/if}
         {#if lorasLoaded && availableLoras.length === 0}
           <p class="text-xs text-muted-foreground">暂无可用 LoRA</p>
@@ -409,7 +409,7 @@
 
   <!-- Empty state for no models configured -->
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先在配置中添加支持生图的模型。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先在配置中添加支持生图的模型。" />
   {:else}
     <!-- Image display area -->
     <div class="min-h-48 min-w-0 flex-1 overflow-hidden mb-4 flex items-center justify-center bg-background border border-border rounded-md" role="region" aria-label="生成图像展示区">
@@ -422,7 +422,7 @@
         <!-- Keyboard users need to focus this region to scroll long API errors. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div
-          class="h-full w-full overflow-auto text-center text-red-500 p-4 [overflow-wrap:anywhere]"
+          class="h-full w-full overflow-auto text-center text-destructive p-4 [overflow-wrap:anywhere]"
           role="region"
           aria-label="图像生成错误信息"
           tabindex="0"

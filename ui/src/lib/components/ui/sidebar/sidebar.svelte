@@ -51,7 +51,7 @@
 			{side}
 		>
 			<Sheet.Header class="sr-only">
-				<Sheet.Title>Sidebar</Sheet.Title>
+				<Sheet.Title>侧边栏</Sheet.Title>
 				<Sheet.Description>Displays the mobile sidebar.</Sheet.Description>
 			</Sheet.Header>
 			<div class="flex h-full w-full flex-col">

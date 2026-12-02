@@ -60,7 +60,7 @@
     <Wrench class="text-muted-foreground size-3.5 shrink-0" />
     <span class="font-medium">{label || name}</span>
     {#if label && label !== name}
-      <span class="text-muted-foreground font-mono text-[11px]">{name}</span>
+      <span class="text-muted-foreground font-mono text-xs">{name}</span>
     {/if}
 
     {#if argSummary}
@@ -72,9 +72,9 @@
     {#if running}
       <LoaderCircle class="text-muted-foreground size-3.5 shrink-0 animate-spin" />
     {:else if ok === false}
-      <TriangleAlert class="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+      <TriangleAlert class="size-3.5 shrink-0 text-warning" />
     {:else}
-      <Check class="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+      <Check class="size-3.5 shrink-0 text-success" />
     {/if}
 
     {#if durationMs > 0}
@@ -88,12 +88,12 @@
     <div class="mt-1 space-y-2 rounded-md border px-2 py-2">
       {#if prettyArgs}
         <div>
-          <div class="text-muted-foreground mb-1 text-[11px] font-medium uppercase tracking-wide">调用参数</div>
+          <div class="text-muted-foreground mb-1 text-xs font-medium uppercase tracking-wide">调用参数</div>
           <pre class="bg-muted/50 max-h-40 overflow-auto rounded p-2 text-xs">{prettyArgs}</pre>
         </div>
       {/if}
       <div>
-        <div class="text-muted-foreground mb-1 text-[11px] font-medium uppercase tracking-wide">
+        <div class="text-muted-foreground mb-1 text-xs font-medium uppercase tracking-wide">
           {ok === false ? "错误" : "返回结果"}
         </div>
         {#if running}

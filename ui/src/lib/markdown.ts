@@ -1,93 +1,36 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import remarkRehype from "remark-rehype";
-import rehypeKatex from "rehype-katex";
 import rehypeStringify from "rehype-stringify";
-// Scoped here (rather than in the global stylesheet) so it ships with this
-// module's chunk instead of loading on every page.
-import "katex/dist/katex.min.css";
-import hljs from "highlight.js/lib/core";
-import bash from "highlight.js/lib/languages/bash";
-import c from "highlight.js/lib/languages/c";
-import cpp from "highlight.js/lib/languages/cpp";
-import csharp from "highlight.js/lib/languages/csharp";
-import css from "highlight.js/lib/languages/css";
-import diff from "highlight.js/lib/languages/diff";
-import go from "highlight.js/lib/languages/go";
-import graphql from "highlight.js/lib/languages/graphql";
-import ini from "highlight.js/lib/languages/ini";
-import java from "highlight.js/lib/languages/java";
-import javascript from "highlight.js/lib/languages/javascript";
-import json from "highlight.js/lib/languages/json";
-import kotlin from "highlight.js/lib/languages/kotlin";
-import less from "highlight.js/lib/languages/less";
-import lua from "highlight.js/lib/languages/lua";
-import makefile from "highlight.js/lib/languages/makefile";
-import markdown from "highlight.js/lib/languages/markdown";
-import objectivec from "highlight.js/lib/languages/objectivec";
-import perl from "highlight.js/lib/languages/perl";
-import php from "highlight.js/lib/languages/php";
-import phpTemplate from "highlight.js/lib/languages/php-template";
-import plaintext from "highlight.js/lib/languages/plaintext";
-import python from "highlight.js/lib/languages/python";
-import pythonRepl from "highlight.js/lib/languages/python-repl";
-import r from "highlight.js/lib/languages/r";
-import ruby from "highlight.js/lib/languages/ruby";
-import rust from "highlight.js/lib/languages/rust";
-import scss from "highlight.js/lib/languages/scss";
-import shell from "highlight.js/lib/languages/shell";
-import sql from "highlight.js/lib/languages/sql";
-import swift from "highlight.js/lib/languages/swift";
-import typescript from "highlight.js/lib/languages/typescript";
-import vbnet from "highlight.js/lib/languages/vbnet";
-import wasm from "highlight.js/lib/languages/wasm";
-import xml from "highlight.js/lib/languages/xml";
-import yaml from "highlight.js/lib/languages/yaml";
 import { visit } from "unist-util-visit";
 import type { Element, Root } from "hast";
+import { writable, type Readable } from "svelte/store";
+import { hasMathDelimiters } from "./markdownMath";
+import { createMarkdownHighlighter } from "./markdownLanguages";
 
-// Curated language subset (~35 langs) instead of highlight.js's full ~190
-// language bundle, which was the single largest contributor to bundle size.
-hljs.registerLanguage("bash", bash);
-hljs.registerLanguage("c", c);
-hljs.registerLanguage("cpp", cpp);
-hljs.registerLanguage("csharp", csharp);
-hljs.registerLanguage("css", css);
-hljs.registerLanguage("diff", diff);
-hljs.registerLanguage("go", go);
-hljs.registerLanguage("graphql", graphql);
-hljs.registerLanguage("ini", ini);
-hljs.registerLanguage("java", java);
-hljs.registerLanguage("javascript", javascript);
-hljs.registerLanguage("json", json);
-hljs.registerLanguage("kotlin", kotlin);
-hljs.registerLanguage("less", less);
-hljs.registerLanguage("lua", lua);
-hljs.registerLanguage("makefile", makefile);
-hljs.registerLanguage("markdown", markdown);
-hljs.registerLanguage("objectivec", objectivec);
-hljs.registerLanguage("perl", perl);
-hljs.registerLanguage("php", php);
-hljs.registerLanguage("php-template", phpTemplate);
-hljs.registerLanguage("plaintext", plaintext);
-hljs.registerLanguage("python", python);
-hljs.registerLanguage("python-repl", pythonRepl);
-hljs.registerLanguage("r", r);
-hljs.registerLanguage("ruby", ruby);
-hljs.registerLanguage("rust", rust);
-hljs.registerLanguage("scss", scss);
-hljs.registerLanguage("shell", shell);
-hljs.registerLanguage("sql", sql);
-hljs.registerLanguage("swift", swift);
-hljs.registerLanguage("typescript", typescript);
-hljs.registerLanguage("vbnet", vbnet);
-hljs.registerLanguage("wasm", wasm);
-hljs.registerLanguage("xml", xml);
-hljs.registerLanguage("yaml", yaml);
+export { hasMathDelimiters } from "./markdownMath";
 
-// Custom plugin to highlight code blocks with highlight.js
+let enhancementRevision = 0;
+const enhancementStore = writable(0);
+
+/** Changes when asynchronously loaded math or language support can improve HTML. */
+export const markdownEnhancementRevision: Readable<number> = {
+  subscribe: enhancementStore.subscribe,
+};
+
+function notifyMarkdownEnhancement(): void {
+  enhancementRevision++;
+  enhancementStore.set(enhancementRevision);
+}
+
+const markdownHighlighter = createMarkdownHighlighter({
+  onEnhanced: notifyMarkdownEnhancement,
+});
+
+// Custom plugin to highlight code blocks with highlight.js. Until an uncommon
+// grammar is loaded, this deliberately emits the same escaped plaintext that
+// an unknown language receives. The revision store triggers a later re-render.
 function rehypeHighlight() {
   return (tree: Root) => {
     visit(tree, "element", (node: Element) => {
@@ -106,46 +49,84 @@ function rehypeHighlight() {
           .join("");
 
         if (text) {
-          const language = lang && hljs.getLanguage(lang) ? lang : "plaintext";
-          const highlighted = hljs.highlight(text, { language }).value;
+          const highlighted = markdownHighlighter.highlight(text, lang);
 
-          // Replace the text node with raw HTML
+          // Replace the text node with raw HTML produced by highlight.js.
           node.properties.className = [
             "hljs",
-            `language-${language}`,
+            `language-${highlighted.language}`,
             ...classes.filter((c) => !c.startsWith("language-")),
           ];
-          // Use type assertion since we're modifying the tree structure
-          (node.children as unknown) = [
-            { type: "raw", value: highlighted },
-          ];
+          (node.children as unknown) = [{ type: "raw", value: highlighted.html }];
         }
       }
     });
   };
 }
 
-
-export function escapeHtml(text: string): string {
-  const htmlEntities: Record<string, string> = {
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;",
-  };
-  return text.replace(/[&<>"']/g, (char) => htmlEntities[char]);
+interface MarkdownProcessor {
+  processSync(content: string): unknown;
 }
 
-// Create the unified processor
-const processor = unified()
-  .use(remarkParse)
-  .use(remarkGfm)
-  .use(remarkMath)
-  .use(remarkRehype, { allowDangerousHtml: true })
-  .use(rehypeKatex)
-  .use(rehypeHighlight)
-  .use(rehypeStringify, { allowDangerousHtml: true });
+interface MathPlugins {
+  remarkMath: typeof import("remark-math").default;
+  rehypeKatex: typeof import("rehype-katex").default;
+}
+
+function createProcessor(mathPlugins?: MathPlugins): MarkdownProcessor {
+  const processor = unified().use(remarkParse).use(remarkGfm);
+  if (mathPlugins) processor.use(mathPlugins.remarkMath);
+  processor.use(remarkRehype, { allowDangerousHtml: true });
+  if (mathPlugins) processor.use(mathPlugins.rehypeKatex);
+  return processor
+    .use(rehypeHighlight)
+    .use(rehypeStringify, { allowDangerousHtml: true });
+}
+
+let baseProcessor: MarkdownProcessor | undefined;
+let mathProcessor: MarkdownProcessor | undefined;
+let mathImport: Promise<void> | undefined;
+
+function getBaseProcessor(): MarkdownProcessor {
+  baseProcessor ??= createProcessor();
+  return baseProcessor;
+}
+
+export function isMarkdownMathReady(): boolean {
+  return mathProcessor !== undefined;
+}
+
+/** Load and cache KaTeX support. Rendering never awaits or throws this promise. */
+export function prepareMarkdownMath(): Promise<void> {
+  if (mathProcessor) return Promise.resolve();
+  if (mathImport) return mathImport;
+
+  const request = Promise.all([
+    import("rehype-katex"),
+    // @ts-expect-error Vite loads CSS as a side-effect-only asset module.
+    import("katex/dist/katex.min.css"),
+    import("remark-math"),
+  ])
+    .then(([rehypeKatexModule, , remarkMathModule]) => {
+      mathProcessor = createProcessor({
+        remarkMath: remarkMathModule.default,
+        rehypeKatex: rehypeKatexModule.default,
+      });
+      notifyMarkdownEnhancement();
+    })
+    .catch(() => {
+      // A transient chunk load failure leaves the safe base renderer in place.
+      mathProcessor = undefined;
+    });
+
+  mathImport = request;
+  void request.then(() => {
+    // Successful imports stay cached by the processor. Failed imports can be
+    // retried explicitly or by the next math render, never in a render loop.
+    if (!mathProcessor && mathImport === request) mathImport = undefined;
+  });
+  return request;
+}
 
 export function splitCompleteBlocks(text: string): { complete: string; pending: string } {
   if (!text) {
@@ -276,10 +257,11 @@ export interface StreamingCache {
   blocks: RenderedBlock[];
   nextId: number;
   completeKey: string;
+  enhancementRevision: number;
 }
 
 export function createStreamingCache(): StreamingCache {
-  return { blocks: [], nextId: 0, completeKey: "" };
+  return { blocks: [], nextId: 0, completeKey: "", enhancementRevision };
 }
 
 export function renderStreamingMarkdown(
@@ -287,6 +269,14 @@ export function renderStreamingMarkdown(
   cache: StreamingCache,
 ): { blocks: RenderedBlock[]; pendingHtml: string } {
   const { complete, pending } = splitCompleteBlocks(text);
+
+  if (cache.enhancementRevision !== enhancementRevision) {
+    // Cached source alone is insufficient: interim plaintext/no-math HTML must
+    // not survive newly available highlighting or KaTeX support.
+    cache.blocks = [];
+    cache.completeKey = "";
+    cache.enhancementRevision = enhancementRevision;
+  }
 
   if (complete) {
     if (cache.completeKey !== complete) {
@@ -329,10 +319,24 @@ export function renderMarkdown(content: string): string {
   }
 
   try {
+    const containsMath = hasMathDelimiters(content);
+    if (containsMath && !mathProcessor) void prepareMarkdownMath();
+    const processor = containsMath ? (mathProcessor ?? getBaseProcessor()) : getBaseProcessor();
     const result = processor.processSync(normalizeLatexDelimiters(content));
     return String(result);
   } catch {
     // Fallback to escaped plain text if markdown parsing fails
     return `<p>${escapeHtml(content)}</p>`;
   }
+}
+
+export function escapeHtml(text: string): string {
+  const htmlEntities: Record<string, string> = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  };
+  return text.replace(/[&<>"']/g, (char) => htmlEntities[char]);
 }

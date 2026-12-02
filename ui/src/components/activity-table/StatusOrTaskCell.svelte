@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { httpStatusBadgeClass, taskBadgeClass, taskLabel } from "../../lib/localize";
+  import { taskLabel } from "../../lib/localize";
+  import { httpStatusTone } from "../../lib/status";
+  import { StatusBadge } from "../kit/index.js";
 
   interface Props {
     kind: "status" | "task";
@@ -12,18 +14,16 @@
 {#if kind === "status"}
   {@const code = typeof value === "number" ? value : Number(value)}
   {#if code > 0}
-    <span class={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${httpStatusBadgeClass(code)}`}>
+    <StatusBadge tone={httpStatusTone(code)} size="sm" class="font-mono tabular-nums">
       {code}
-    </span>
+    </StatusBadge>
   {:else}
     <span class="text-muted-foreground">-</span>
   {/if}
 {:else}
   {@const raw = typeof value === "string" ? value : ""}
   {#if raw}
-    <span class={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${taskBadgeClass(raw)}`}>
-      {taskLabel(raw)}
-    </span>
+    <StatusBadge tone="neutral" size="sm">{taskLabel(raw)}</StatusBadge>
   {:else}
     <span class="text-muted-foreground">-</span>
   {/if}

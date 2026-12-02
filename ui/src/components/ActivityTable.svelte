@@ -2,6 +2,7 @@
   import type { ActivityLogEntry, InflightRequestEntry, ReqRespCapture } from "../lib/types";
   import { cancelInflightRequest, getCapture, uiConfig } from "../stores/api";
   import { persistentStore } from "../stores/persistent";
+  import { toast } from "../stores/toast";
   import { flip } from "svelte/animate";
   import { tick } from "svelte";
   import CaptureDialog from "./CaptureDialog.svelte";
@@ -20,10 +21,10 @@
   import * as Table from "$lib/components/ui/table/index.js";
   import * as Card from "$lib/components/ui/card/index.js";
   import * as DropdownMenu from "$lib/components/ui/dropdown-menu/index.js";
+  import * as Select from "$lib/components/ui/select/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
   import {
     Columns3,
-    ChevronDown,
     ChevronLeft,
     ChevronRight,
     ChevronsLeft,
@@ -35,7 +36,7 @@
     Download,
     GripVertical,
     ListFilter,
-    X,
+    Loader2,
   } from "@lucide/svelte";
   import FilterDrawer from "./activity-table/FilterDrawer.svelte";
   import { activeFilterCount, type ActivityFilters } from "../lib/activityFilters";
@@ -48,10 +49,16 @@
   import SpeedCell from "./activity-table/SpeedCell.svelte";
   import StatusOrTaskCell from "./activity-table/StatusOrTaskCell.svelte";
   import ExportDialog from "./activity-table/ExportDialog.svelte";
+  import { EmptyState, ErrorState, Panel, SkeletonRows, StatusBadge } from "./kit/index.js";
+  import RelativeTime from "./shell/RelativeTime.svelte";
+  import { cn } from "$lib/utils.js";
+  import { formatDuration } from "../lib/format";
   import { buildActivityMarkdown, formatDrafted } from "../lib/activityExport";
   import { elementToPngBlob } from "../lib/tableImage";
-  import { formatDuration, formatRelativeTime } from "../lib/format";
   import { formatBytes, liveElapsedMs, requestHeader, sessionID } from "../lib/inflight";
+
+  // Page sizes stay within 100 per ui-redesign 8.4.
+  const PAGE_SIZES = [10, 25, 50, 100];
 
   interface Props {
     metrics: ActivityLogEntry[];
@@ -76,6 +83,29 @@
     cardClass?: string;
     filters?: ActivityFilters;
     onFiltersChange?: (filters: ActivityFilters) => void;
+    // --- Added by WP7 (all optional; existing call sites keep working) -----
+    /** Managed from outside (the page header's 筛选 control). undefined = the
+     *  table owns the toggle and persists it under `${storagePrefix}-filter-open`. */
+    filterOpen?: boolean | undefined;
+    /** Hides the table's own filter toggle (the page header owns 筛选). */
+    showFilterToggle?: boolean;
+    /** Hides the table's export button (the page header owns 导出). */
+    showExport?: boolean;
+    /** Set false on phones, where the filter fields live in a Sheet. */
+    filtersInline?: boolean;
+    /** Keeps the capture dialog's 筛选此模型 action on the current page. */
+    onCaptureFilterModel?: (model: string) => void;
+    /** Small spinner next to the title while the parent refetches. */
+    refreshing?: boolean;
+    /** Completed requests that are not on this (post-page-1) view yet. */
+    newCount?: number;
+    /** True when the live stream is down and the rows may be stale. */
+    staleData?: boolean;
+    /** First load without rows: skeleton instead of the empty state. */
+    loading?: boolean;
+    /** Latest fetch failure message; offers 重试 when there are no rows. */
+    error?: string;
+    onretry?: () => void;
   }
 
   let {
@@ -101,11 +131,37 @@
     cardClass = "",
     filters,
     onFiltersChange,
+    filterOpen = $bindable(undefined),
+    showFilterToggle = true,
+    showExport = true,
+    filtersInline = true,
+    onCaptureFilterModel,
+    refreshing = false,
+    newCount = 0,
+    staleData = false,
+    loading = false,
+    error,
+    onretry,
   }: Props = $props();
 
   // The filter drawer only renders when the parent owns filter state.
   let filtersEnabled = $derived(!!filters && !!onFiltersChange);
   let filterCount = $derived(filters ? activeFilterCount(filters) : 0);
+
+  // svelte-ignore state_referenced_locally
+  const storedFilterOpen = persistentStore<boolean>(`${storagePrefix}-filter-open`, false);
+  // svelte-ignore state_referenced_locally
+  let internalFilterOpen = $state($storedFilterOpen);
+  let filterOpenResolved = $derived(filterOpen ?? internalFilterOpen);
+
+  function setFilterOpen(open: boolean) {
+    if (filterOpen === undefined) {
+      internalFilterOpen = open;
+      storedFilterOpen.set(open);
+    } else {
+      filterOpen = open;
+    }
+  }
 
   interface ColMeta {
     id: string;
@@ -187,12 +243,6 @@
     }
   });
 
-  // svelte-ignore state_referenced_locally
-  const storedInflightOpen = persistentStore<boolean>(`${storagePrefix}-inflight-open`, true);
-
-  // svelte-ignore state_referenced_locally
-  const storedFilterOpen = persistentStore<boolean>(`${storagePrefix}-filter-open`, false);
-
   function buildInflightColumnMeta(withModel: boolean): ColMeta[] {
     const cols: ColMeta[] = [
       { id: "cancel", label: "操作", defaultVisible: true },
@@ -265,25 +315,34 @@
   // state is driven by the sort/order props and toggles are forwarded to the
   // parent. Otherwise it falls back to client-side sorting of the current page.
   let localSorting = $state<SortingState>([]);
+  let inflightOpen = $state(true);
+  let hadInflightRequests = false;
   let sorting = $derived<SortingState>(
     onSortChange ? (sort ? [{ id: sort, desc: order === "desc" }] : []) : localSorting
   );
-  let inflightOpen = $state($storedInflightOpen);
-  let filterOpen = $state($storedFilterOpen);
 
   let selectedCapture = $state<ReqRespCapture | null>(null);
   let selectedActivity = $state<ActivityLogEntry | null>(null);
   let dialogOpen = $state(false);
   let exportOpen = $state(false);
+  let exportTab = $state<"markdown" | "screenshot">("markdown");
   let exportMarkdown = $state("");
   let tableEl = $state<HTMLTableElement | null>(null);
   let loadingCaptureId = $state<number | null>(null);
   let cancelingInflightIds = $state<string[]>([]);
   let inflightNowMs = $state(performance.now());
 
+  // A request arriving after an idle period opens the panel; a manual collapse
+  // remains effective until the next idle-to-active transition.
+  $effect(() => {
+    const hasRequests = inflightRequests.length > 0;
+    if (hasRequests && !hadInflightRequests) inflightOpen = true;
+    hadInflightRequests = hasRequests;
+  });
+
   // Only run the clock while the in-flight card is open.
   $effect(() => {
-    if (!inflightOpen || inflightRequests.length === 0) return;
+    if (!showInflight || !inflightOpen || inflightRequests.length === 0) return;
 
     // Refresh synchronously when the first request appears so the initial
     // render does not use the timestamp from when this component mounted.
@@ -292,15 +351,15 @@
 
     // Throttle to 125ms; the elapsed time doesn't need updating every frame.
     let frame = 0;
-    const tick = () => {
+    const tickFn = () => {
       const now = performance.now();
       if (now - last >= 125) {
         last = now;
         inflightNowMs = now;
       }
-      frame = requestAnimationFrame(tick);
+      frame = requestAnimationFrame(tickFn);
     };
-    frame = requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tickFn);
 
     return () => cancelAnimationFrame(frame);
   });
@@ -310,6 +369,7 @@
     loadingCaptureId = entry.id;
     const capture = await getCapture(entry.capture_id);
     loadingCaptureId = null;
+    if (!capture) toast.error("加载抓包失败，记录可能已过期");
     // The dialog's Summary tab reads the activity record; keep the row that was
     // clicked rather than re-looking it up, since rows refresh underneath.
     selectedActivity = entry;
@@ -330,6 +390,17 @@
       table.getRowModel().rows.map((row) => row.original),
       exportColumns
     );
+    exportTab = "markdown";
+    exportOpen = true;
+  }
+
+  /** Opens the export dialog straight onto the screenshot tab (page header's 导出 ▾). */
+  export function openExportDialog(tab: "markdown" | "screenshot" = "markdown") {
+    exportMarkdown = buildActivityMarkdown(
+      table.getRowModel().rows.map((row) => row.original),
+      exportColumns
+    );
+    exportTab = tab;
     exportOpen = true;
   }
 
@@ -362,21 +433,13 @@
     }
   }
 
-  function setInflightOpen(open: boolean) {
-    inflightOpen = open;
-    storedInflightOpen.set(open);
-  }
-
-  function setFilterOpen(open: boolean) {
-    filterOpen = open;
-    storedFilterOpen.set(open);
-  }
-
   async function cancelInflight(id: string) {
     if (cancelingInflightIds.includes(id)) return;
     cancelingInflightIds = [...cancelingInflightIds, id];
     try {
       await cancelInflightRequest(id);
+    } catch (err) {
+      toast.error(`取消请求失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       cancelingInflightIds = cancelingInflightIds.filter((current) => current !== id);
     }
@@ -394,7 +457,7 @@
         id: "time",
         accessorKey: "timestamp",
         header: "时间",
-        cell: ({ row }) => formatRelativeTime(row.original.timestamp),
+        cell: ({ row }) => renderComponent(RelativeTime, { ts: row.original.timestamp, class: "text-xs" }),
       },
     ];
 
@@ -598,16 +661,18 @@
   // The header sticks to the top of the scrolling table container. It needs an
   // opaque background so rows pass underneath, and the bottom rule is drawn as
   // an inset shadow because a collapsed table border does not paint reliably on
-  // a sticky cell.
+  // a sticky cell. Rows are 40px (compact 32px) per ui-redesign 3.8.
   let thClass = $derived(
-    (compact ? "px-2.5 py-2 h-9" : "px-3 py-2.5 h-10") +
+    (compact ? "px-2.5 py-2 h-9" : "px-3 py-2 h-10") +
       " bg-card/95 backdrop-blur-xs sticky top-0 z-10 text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]"
   );
-  let tdClass = $derived(compact ? "px-2.5 py-2 text-xs" : "px-3 py-2.5 text-sm");
+  let tdClass = $derived(
+    compact ? "px-2.5 py-2 h-8 text-xs" : "px-3 py-2 h-10 text-sm tabular-nums"
+  );
   let inflightThClass = $derived(compact ? "h-7 px-2 py-1" : "h-8 px-3 py-1.5");
   let inflightTdClass = $derived(compact ? "px-2 py-1" : "px-3 py-1.5");
-  let visibleColumnCount = $derived(table.getVisibleLeafColumns().length);
   let pageCount = $derived(Math.max(totalPages, 1));
+  let showFullPager = $derived(showPagination && !!onPageChange && total > 0);
   let visiblePages = $derived.by(() => {
     const maxButtons = 7;
     const count = pageCount;
@@ -749,165 +814,164 @@
 </script>
 
 {#if showInflight}
-<Card.Root class="relative gap-0 py-0 {inflightRequests.length > 0 ? 'ring-primary/25 ring-1' : ''}">
-  <div class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
-    <div class="flex items-center gap-2.5">
-      <span class="relative flex size-2 shrink-0">
-        {#if inflightRequests.length > 0}
-          <span class="bg-primary absolute inline-flex h-full w-full animate-ping rounded-full opacity-75"></span>
-          <span class="bg-primary relative inline-flex size-2 rounded-full"></span>
-        {:else}
-          <span class="bg-muted-foreground/40 relative inline-flex size-2 rounded-full"></span>
-        {/if}
-      </span>
-      <span class="font-medium">进行中的请求</span>
-      <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
-        {inflightRequests.length} 个活跃
-      </span>
-    </div>
-
-    <div class="flex items-center gap-1">
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger
-          class="text-muted-foreground hover:bg-muted inline-flex size-7 items-center justify-center rounded-md"
-          title="选择进行中请求列"
-        >
-          <Columns3 class="size-4" />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
-          <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium">
-            显示列 <span class="text-[11px] font-normal">(拖拽排序)</span>
-          </DropdownMenu.Label>
-          {#each inflightColumnOrder as columnId (columnId)}
-            <div
-              animate:flip={{ duration: 200 }}
-              draggable="true"
-              role="button"
-              tabindex="-1"
-              aria-label="拖拽排序 {inflightColumnLabelMap[columnId] ?? columnId}"
-              ondragstart={(event) => handleInflightColDragStart(event, columnId)}
-              ondragover={(event) => handleInflightColDragOver(event, columnId)}
-              ondrop={handleInflightColDrop}
-              ondragend={clearInflightColumnDrag}
-              class={inflightDragColId === columnId ? "opacity-40" : ""}
-            >
-              <DropdownMenu.CheckboxItem
-                checked={inflightColumnVisibility[columnId] !== false}
-                onCheckedChange={(visible) => toggleInflightColumn(columnId, !!visible)}
-                closeOnSelect={false}
+  {#if inflightRequests.length === 0}
+    <!-- Collapsed to a single line when nothing is running (ui-redesign 7.1). -->
+    <Card.Root class="px-4 py-3 text-sm text-muted-foreground">
+      当前没有进行中的请求
+    </Card.Root>
+  {:else}
+    <Panel
+      title="进行中的请求"
+      flush
+      collapsible
+      bind:open={inflightOpen}
+      storageKey={`${storagePrefix}-inflight-open`}
+    >
+      {#snippet actions()}
+        <StatusBadge tone="neutral">
+          {inflightRequests.length} 个进行中
+        </StatusBadge>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button
+                {...props}
+                variant="ghost"
+                size="icon-sm"
+                aria-label="选择进行中请求列"
+                title="选择进行中请求列"
               >
-                <GripVertical class="text-muted-foreground/50 size-4 cursor-grab active:cursor-grabbing" />
-                <span class="flex-1">{inflightColumnLabelMap[columnId] ?? columnId}</span>
-              </DropdownMenu.CheckboxItem>
-            </div>
-          {/each}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+                <Columns3 class="size-4" />
+              </Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="max-h-[60vh] min-w-[18rem] overflow-y-auto p-0">
+            <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium">
+              显示列 <span class="text-xs font-normal">(拖拽排序)</span>
+            </DropdownMenu.Label>
+            {#each inflightColumnOrder as columnId (columnId)}
+              <div
+                animate:flip={{ duration: 200 }}
+                draggable="true"
+                role="button"
+                tabindex="-1"
+                aria-label="拖拽排序 {inflightColumnLabelMap[columnId] ?? columnId}"
+                ondragstart={(event) => handleInflightColDragStart(event, columnId)}
+                ondragover={(event) => handleInflightColDragOver(event, columnId)}
+                ondrop={handleInflightColDrop}
+                ondragend={clearInflightColumnDrag}
+                class={inflightDragColId === columnId ? "opacity-40" : ""}
+              >
+                <DropdownMenu.CheckboxItem
+                  checked={inflightColumnVisibility[columnId] !== false}
+                  onCheckedChange={(visible) => toggleInflightColumn(columnId, !!visible)}
+                  closeOnSelect={false}
+                >
+                  <GripVertical class="text-muted-foreground/50 size-4 cursor-grab active:cursor-grabbing" />
+                  <span class="flex-1">{inflightColumnLabelMap[columnId] ?? columnId}</span>
+                </DropdownMenu.CheckboxItem>
+              </div>
+            {/each}
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/snippet}
 
-      {#if inflightRequests.length > 0}
+      <div class="overflow-x-auto border-t">
+        <Table.Root class="min-w-full">
+          <Table.Header>
+            <Table.Row class="bg-muted/60">
+              {#each visibleInflightColumns as columnId (columnId)}
+                <Table.Head class={inflightThClass}>{inflightColumnLabelMap[columnId] ?? columnId}</Table.Head>
+              {/each}
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
+            {#each inflightRequests as request (request.id)}
+              <Table.Row>
+                {#each visibleInflightColumns as columnId (columnId)}
+                  <Table.Cell class={inflightTdClass}>
+                    {#if columnId === "cancel"}
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        class="text-muted-foreground hover:text-destructive size-6"
+                        onclick={() => cancelInflight(request.id)}
+                        disabled={cancelingInflightIds.includes(request.id)}
+                        title="取消请求"
+                        aria-label="取消进行中的请求"
+                      >
+                        <CircleX class="size-4" />
+                      </Button>
+                    {:else if columnId === "elapsed"}
+                      <span class="font-mono text-xs tabular-nums">
+                        {formatInflightElapsed(request, inflightNowMs)}
+                      </span>
+                    {:else if columnId === "model"}
+                      <ModelLink model={request.model} />
+                    {:else if columnId === "request"}
+                      {@const requestLabel = `${request.method || "-"} ${request.req_path || "-"}`}
+                      <MiddleEllipsis value={requestLabel} tailLength={14} className="max-w-[20rem] font-mono text-xs" />
+                    {:else if columnId === "identity"}
+                      <MiddleEllipsis value={request.remote_ip} tailLength={8} className="max-w-[12rem] font-mono text-xs" />
+                    {:else if columnId === "user_agent"}
+                      {@const userAgent = requestHeader(request.req_headers, "User-Agent")}
+                      <MiddleEllipsis value={userAgent} tailLength={18} className="max-w-[20rem] text-xs" />
+                    {:else if columnId === "session_id"}
+                      {@const session = sessionID(request.req_headers, $uiConfig.activity.session_id)}
+                      <MiddleEllipsis value={session} tailLength={8} className="max-w-[14rem] font-mono text-xs" />
+                    {:else if columnId === "bytes_received"}
+                      <span class="font-mono text-xs tabular-nums">{formatBytes(request.resp_bytes)}</span>
+                    {/if}
+                  </Table.Cell>
+                {/each}
+              </Table.Row>
+            {/each}
+          </Table.Body>
+        </Table.Root>
+      </div>
+    </Panel>
+  {/if}
+{/if}
+
+<Panel title={title} flush class={cn("overflow-hidden", cardClass)}>
+  {#snippet actions()}
+    {#if title}
+      <span class="text-muted-foreground text-xs tabular-nums">共 {total} 条</span>
+    {/if}
+    {#if refreshing}
+      <Loader2 class="text-muted-foreground size-3.5 animate-spin" aria-label="正在刷新" />
+    {/if}
+    {#if staleData}
+      <StatusBadge tone="neutral" size="sm">数据可能已过期</StatusBadge>
+    {/if}
+    {#if showFullPager && page > 1 && newCount > 0}
+      <StatusBadge tone="warning" size="sm">有 {newCount} 条新请求</StatusBadge>
+      <Button variant="outline" size="sm" class="h-7 text-xs" onclick={() => setServerPage(1)}>
+        回到第一页
+      </Button>
+    {/if}
+    <div class="ml-auto flex items-center gap-1">
+      {#if showExport}
         <Button
           variant="ghost"
           size="icon-sm"
-          class="text-muted-foreground size-7"
-          onclick={() => setInflightOpen(!inflightOpen)}
-          title={inflightOpen ? "收起进行中请求" : "展开进行中请求"}
+          class="text-muted-foreground"
+          title="导出表格"
+          aria-label="导出表格"
+          onclick={openExport}
         >
-          {#if inflightOpen}
-            <X class="size-4" />
-          {:else}
-            <ChevronDown class="size-4" />
-          {/if}
+          <Download class="size-4" />
         </Button>
       {/if}
-    </div>
-  </div>
-
-  {#if inflightOpen && inflightRequests.length > 0}
-    <div class="overflow-x-auto border-t border-border/70">
-      <Table.Root class="min-w-full">
-        <Table.Header>
-          <Table.Row class="bg-muted/35">
-            {#each visibleInflightColumns as columnId (columnId)}
-              <Table.Head class={inflightThClass}>{inflightColumnLabelMap[columnId] ?? columnId}</Table.Head>
-            {/each}
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each inflightRequests as request (request.id)}
-            <Table.Row>
-              {#each visibleInflightColumns as columnId (columnId)}
-                <Table.Cell class={inflightTdClass}>
-                  {#if columnId === "cancel"}
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      class="text-muted-foreground hover:text-destructive size-6"
-                      onclick={() => cancelInflight(request.id)}
-                      disabled={cancelingInflightIds.includes(request.id)}
-                      title="取消请求"
-                      aria-label="取消进行中的请求"
-                    >
-                      <CircleX class="size-4" />
-                    </Button>
-                  {:else if columnId === "elapsed"}
-                    <span class="font-mono text-xs tabular-nums">
-                      {formatInflightElapsed(request, inflightNowMs)}
-                    </span>
-                  {:else if columnId === "model"}
-                    <MiddleEllipsis value={request.model} tailLength={10} className="max-w-[14rem]" />
-                  {:else if columnId === "request"}
-                    {@const requestLabel = `${request.method || "-"} ${request.req_path || "-"}`}
-                    <MiddleEllipsis value={requestLabel} tailLength={14} className="max-w-[20rem] font-mono text-xs" />
-                  {:else if columnId === "identity"}
-                    <MiddleEllipsis value={request.remote_ip} tailLength={8} className="max-w-[12rem] font-mono text-xs" />
-                  {:else if columnId === "user_agent"}
-                    {@const userAgent = requestHeader(request.req_headers, "User-Agent")}
-                    <MiddleEllipsis value={userAgent} tailLength={18} className="max-w-[20rem] text-xs" />
-                  {:else if columnId === "session_id"}
-                    {@const session = sessionID(request.req_headers, $uiConfig.activity.session_id)}
-                    <MiddleEllipsis value={session} tailLength={8} className="max-w-[14rem] font-mono text-xs" />
-                  {:else if columnId === "bytes_received"}
-                    <span class="font-mono text-xs tabular-nums">{formatBytes(request.resp_bytes)}</span>
-                  {/if}
-                </Table.Cell>
-              {/each}
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
-    </div>
-  {/if}
-</Card.Root>
-{/if}
-
-<Card.Root class="shrink-0 gap-0 overflow-hidden py-0 {cardClass}">
-  <Card.Header class="flex items-center justify-between border-b px-4 py-2">
-    <div class="flex items-center gap-2">
-      {#if title}
-        <Card.Title class="text-sm font-semibold">
-          {title}
-          <span class="text-muted-foreground text-xs font-normal">({total})</span>
-        </Card.Title>
-      {/if}
-    </div>
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        class="hover:bg-muted inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)]"
-        title="导出表格"
-        onclick={openExport}
-      >
-        <Download class="size-4" />
-      </button>
-      {#if filtersEnabled}
-        <button
-          type="button"
-          class="hover:bg-muted relative inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)] {filterOpen
-            ? 'bg-muted'
-            : ''}"
-          title={filterOpen ? "隐藏筛选条件" : "显示筛选条件"}
-          aria-expanded={filterOpen}
-          onclick={() => setFilterOpen(!filterOpen)}
+      {#if filtersEnabled && showFilterToggle}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="text-muted-foreground {filterOpenResolved ? 'bg-muted' : ''}"
+          title={filterOpenResolved ? "隐藏筛选条件" : "显示筛选条件"}
+          aria-label={filterOpenResolved ? "隐藏筛选条件" : "显示筛选条件"}
+          aria-expanded={filterOpenResolved}
+          onclick={() => setFilterOpen(!filterOpenResolved)}
         >
           <ListFilter class="size-4" />
           {#if filterCount > 0}
@@ -916,18 +980,26 @@
               aria-hidden="true"
             ></span>
           {/if}
-        </button>
+        </Button>
       {/if}
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger
-          class="hover:bg-muted inline-flex size-7 items-center justify-center rounded-[min(var(--radius-md),12px)]"
-          title="选择显示列"
-        >
-          <Columns3 class="size-4" />
+        <DropdownMenu.Trigger>
+          {#snippet child({ props })}
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon-sm"
+              class="text-muted-foreground"
+              title="列设置"
+              aria-label="选择显示列"
+            >
+              <Columns3 class="size-4" />
+            </Button>
+          {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
-          <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
-            显示列 <span class="text-[10px] normal-case tracking-normal">(拖拽排序)</span>
+        <DropdownMenu.Content align="end" class="max-h-[60vh] min-w-[18rem] overflow-y-auto p-0">
+          <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium">
+            显示列 <span class="text-xs font-normal">(拖拽排序)</span>
           </DropdownMenu.Label>
           {#each menuColumnIds as columnId (columnId)}
             {@const column = table.getColumn(columnId)}
@@ -956,80 +1028,104 @@
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>
-  </Card.Header>
-  {#if filtersEnabled && filterOpen && filters && onFiltersChange}
+  {/snippet}
+
+  {#if filtersEnabled && filtersInline && filterOpenResolved && filters && onFiltersChange}
     <FilterDrawer
       {filters}
       onchange={onFiltersChange}
-      showRows={showPagination}
+      showRows={showPagination && !!onPageSizeChange}
       {limit}
       onLimitChange={setServerPageSize}
     />
   {/if}
+
   <!--
     Table.Root always wraps the table in an overflow-x-auto div, and CSS
     promotes that box's overflow-y to auto as well, making it the sticky
     header's scrollport. Bounding its height here is what turns it into a real
     scrolling box so `sticky top-0` on the header has something to stick to.
-    Horizontal scrolling stays on that same wrapper, so Card.Content does not
-    need its own overflow. Override the bound per call site by setting
-    --activity-table-max-h (e.g. cardClass="[--activity-table-max-h:70vh]").
+    Horizontal scrolling stays on that same wrapper. Override the bound per
+    call site by setting --activity-table-max-h (e.g.
+    cardClass="[--activity-table-max-h:70vh]").
   -->
-  <Card.Content
-    class="p-0 [&>[data-slot=table-container]]:max-h-[var(--activity-table-max-h,60vh)] [&>[data-slot=table-container]]:overflow-y-auto"
-  >
-    <Table.Root bind:ref={tableEl} class="min-w-full">
-      <Table.Header>
-        {#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
-          <Table.Row>
-            {#each headerGroup.headers as header (header.id)}
-              <Table.Head class={thClass} colspan={header.colSpan}>
-                {#if !header.isPlaceholder}
-                  {#if header.column.getCanSort()}
-                    {@const sorted = header.column.getIsSorted()}
-                    {@const Icon = sortIcon(sorted)}
-                    <button
-                      type="button"
-                      class="text-muted-foreground hover:text-foreground -mx-1 inline-flex items-center gap-1 text-left"
-                      onclick={() => header.column.toggleSorting(sorted === "asc")}
-                    >
+  <div class="[&>[data-slot=table-container]]:max-h-[var(--activity-table-max-h,60vh)] [&>[data-slot=table-container]]:overflow-y-auto">
+    {#if loading && metrics.length === 0 && !error}
+      <div class="py-2">
+        <SkeletonRows rows={8} />
+      </div>
+    {:else if error && metrics.length === 0}
+      <ErrorState message={error} {onretry} class="py-4" />
+    {:else}
+      <Table.Root bind:ref={tableEl} class="min-w-full">
+        <Table.Header>
+          {#each table.getHeaderGroups() as headerGroup (headerGroup.id)}
+            <Table.Row>
+              {#each headerGroup.headers as header (header.id)}
+                <Table.Head class={thClass} colspan={header.colSpan}>
+                  {#if !header.isPlaceholder}
+                    {#if header.column.getCanSort()}
+                      {@const sorted = header.column.getIsSorted()}
+                      {@const Icon = sortIcon(sorted)}
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -mx-1 inline-flex items-center gap-1 rounded-sm text-left outline-none focus-visible:ring-2"
+                        onclick={() => header.column.toggleSorting(sorted === "asc")}
+                      >
+                        <FlexRender content={header.column.columnDef.header} context={header.getContext()} />
+                        <Icon class={`size-3 ${sorted ? "text-foreground" : "opacity-50"}`} />
+                      </button>
+                    {:else}
                       <FlexRender content={header.column.columnDef.header} context={header.getContext()} />
-                      <Icon class={`size-3 ${sorted ? "text-foreground" : "opacity-50"}`} />
-                    </button>
-                  {:else}
-                    <FlexRender content={header.column.columnDef.header} context={header.getContext()} />
+                    {/if}
                   {/if}
-                {/if}
-              </Table.Head>
-            {/each}
-          </Table.Row>
-        {/each}
-      </Table.Header>
-      <Table.Body>
-        {#each table.getRowModel().rows as row (row.id)}
-          <Table.Row>
-            {#each row.getVisibleCells() as cell (cell.id)}
-              <Table.Cell class={tdClass}>
-                <FlexRender content={cell.column.columnDef.cell} context={cell.getContext()} />
-              </Table.Cell>
-            {/each}
-          </Table.Row>
-        {/each}
-        {#if table.getRowModel().rows.length === 0}
-          <Table.Row>
-            <Table.Cell colspan={visibleColumnCount} class="text-muted-foreground py-6 text-center text-sm">
-              {emptyMessage}
-            </Table.Cell>
-          </Table.Row>
-        {/if}
-      </Table.Body>
-    </Table.Root>
+                </Table.Head>
+              {/each}
+            </Table.Row>
+          {/each}
+        </Table.Header>
+        <Table.Body>
+          {#each table.getRowModel().rows as row (row.id)}
+            <Table.Row>
+              {#each row.getVisibleCells() as cell (cell.id)}
+                <Table.Cell class={tdClass}>
+                  <FlexRender content={cell.column.columnDef.cell} context={cell.getContext()} />
+                </Table.Cell>
+              {/each}
+            </Table.Row>
+          {/each}
+        </Table.Body>
+      </Table.Root>
 
-    {#if showPagination && total > 0}
-      <div class="flex items-center justify-between gap-2 border-t px-4 py-2 text-sm">
-        <span class="text-muted-foreground text-xs">
-          第 {page} / {pageCount} 页 · 共 {total} 条
-        </span>
+      {#if metrics.length === 0}
+        <EmptyState title={emptyMessage} class="py-10" />
+      {/if}
+    {/if}
+  </div>
+
+  {#if showFullPager}
+    <div class="flex items-center justify-between gap-2 border-t px-4 py-2 text-sm">
+      <span class="text-muted-foreground text-xs tabular-nums">共 {total} 条</span>
+
+      <!-- Desktop: page-size picker + numbered pager. -->
+      <div class="hidden items-center gap-2 sm:flex">
+        <div class="flex items-center gap-1.5">
+          <span class="text-muted-foreground text-xs">每页</span>
+          <Select.Root
+            type="single"
+            value={String(limit)}
+            onValueChange={(value) => setServerPageSize(Number(value))}
+          >
+            <Select.Trigger size="sm" class="h-7 w-[4.5rem] text-xs">
+              {limit}
+            </Select.Trigger>
+            <Select.Content>
+              {#each PAGE_SIZES as size (size)}
+                <Select.Item value={String(size)}>{size}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
         <div class="flex items-center gap-1">
           <Button
             variant="ghost"
@@ -1037,6 +1133,7 @@
             onclick={() => setServerPage(1)}
             disabled={page <= 1}
             title="第一页"
+            aria-label="第一页"
           >
             <ChevronsLeft />
           </Button>
@@ -1046,6 +1143,7 @@
             onclick={() => setServerPage(page - 1)}
             disabled={page <= 1}
             title="上一页"
+            aria-label="上一页"
           >
             <ChevronLeft />
           </Button>
@@ -1053,9 +1151,11 @@
             <Button
               variant={pageNumber === page ? "secondary" : "ghost"}
               size="sm"
-              class="h-7 min-w-7 px-2 text-xs"
+              class="h-7 min-w-7 px-2 text-xs tabular-nums"
               onclick={() => setServerPage(pageNumber)}
               disabled={pageNumber === page}
+              aria-label="第 {pageNumber} 页"
+              aria-current={pageNumber === page ? "page" : undefined}
             >
               {pageNumber}
             </Button>
@@ -1066,6 +1166,7 @@
             onclick={() => setServerPage(page + 1)}
             disabled={page >= pageCount}
             title="下一页"
+            aria-label="下一页"
           >
             <ChevronRight />
           </Button>
@@ -1075,20 +1176,47 @@
             onclick={() => setServerPage(pageCount)}
             disabled={page >= pageCount}
             title="最后一页"
+            aria-label="最后一页"
           >
             <ChevronsRight />
           </Button>
         </div>
       </div>
-    {/if}
-  </Card.Content>
-</Card.Root>
+
+      <!-- Phones: prev/next and a page indicator only (ui-redesign 7.1). -->
+      <div class="flex items-center gap-1 sm:hidden">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onclick={() => setServerPage(page - 1)}
+          disabled={page <= 1}
+          title="上一页"
+          aria-label="上一页"
+        >
+          <ChevronLeft />
+        </Button>
+        <span class="text-muted-foreground text-xs tabular-nums">第 {page}/{pageCount} 页</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onclick={() => setServerPage(page + 1)}
+          disabled={page >= pageCount}
+          title="下一页"
+          aria-label="下一页"
+        >
+          <ChevronRight />
+        </Button>
+      </div>
+    </div>
+  {/if}
+</Panel>
 
 <CaptureDialog
   capture={selectedCapture}
   activity={selectedActivity}
   open={dialogOpen}
   onclose={closeDialog}
+  onfiltermodel={onCaptureFilterModel}
 />
 
 <ExportDialog
@@ -1096,5 +1224,6 @@
   captureScreenshot={captureScreenshot}
   fileName={exportFileName}
   open={exportOpen}
+  initialTab={exportTab}
   onclose={closeExport}
 />

@@ -646,7 +646,7 @@
 
   <!-- Empty state for no models configured -->
   {#if !$hasListedModels}
-    <EmptyState message="暂无可用模型，请先在配置中添加模型后再开始对话。" />
+    <EmptyState class="flex-1" title="暂无可用模型，请先在配置中添加模型后再开始对话。" />
   {:else}
     <!-- Messages area. The conversation is one centered column, the same
          width as the composer below it, so lines stay readable on a wide
@@ -658,7 +658,7 @@
     >
       {#if messages.length === 0}
         {#if !conversation.loading}
-          <EmptyState full message="在下方输入内容开始对话。" />
+          <EmptyState class="h-full" title="在下方输入内容开始对话。" />
         {/if}
       {:else}
         <div class="mx-auto w-full max-w-3xl py-2">

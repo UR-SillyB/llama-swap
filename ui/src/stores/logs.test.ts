@@ -1,4 +1,4 @@
-import { get } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectLogStreams, handleLogEventMessage, httpLogs, proxyLogs, upstreamLogs } from "./logs";
 
@@ -90,5 +90,57 @@ describe("log streams", () => {
     FakeEventSource.instances[1].onerror?.();
     vi.advanceTimersByTime(10000);
     expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it("disconnects after 60 seconds hidden and reconnects when visible", () => {
+    vi.useFakeTimers();
+    const visibility = writable(true);
+    const close = connectLogStreams(["proxy"], { visibility });
+    const first = FakeEventSource.instances[0];
+    first.onopen?.();
+    first.onmessage?.({ data: logMessage("proxy", "visible tail\n") } as MessageEvent);
+
+    visibility.set(false);
+    vi.advanceTimersByTime(59_999);
+    expect(first.closed).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(first.closed).toBe(true);
+    expect(get(proxyLogs)).toBe("visible tail\n");
+
+    visibility.set(true);
+    expect(FakeEventSource.instances).toHaveLength(2);
+    FakeEventSource.instances[1].onopen?.();
+    expect(get(proxyLogs)).toBe("");
+    close();
+  });
+
+  it("keeps the stream open during a short hidden interval", () => {
+    vi.useFakeTimers();
+    const visibility = writable(true);
+    const close = connectLogStreams(["proxy"], { visibility });
+    const source = FakeEventSource.instances[0];
+
+    visibility.set(false);
+    vi.advanceTimersByTime(30_000);
+    visibility.set(true);
+    vi.advanceTimersByTime(60_000);
+
+    expect(source.closed).toBe(false);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    close();
+  });
+
+  it("cancels a hidden-tab timer when the view is closed", () => {
+    vi.useFakeTimers();
+    const visibility = writable(true);
+    const close = connectLogStreams(["proxy"], { visibility });
+    const source = FakeEventSource.instances[0];
+    visibility.set(false);
+    close();
+    visibility.set(true);
+    vi.advanceTimersByTime(120_000);
+
+    expect(source.closed).toBe(true);
+    expect(FakeEventSource.instances).toHaveLength(1);
   });
 });

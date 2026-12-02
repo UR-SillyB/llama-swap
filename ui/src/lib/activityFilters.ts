@@ -2,6 +2,10 @@
 // component so the query-param building is unit testable.
 
 export interface ActivityFilters {
+  /** Pinned model id (the `?model=` deep link / "筛选此模型" action). */
+  model: string;
+  /** Pinned source prefix (the `?src=` deep link, e.g. "tc:"). */
+  src: string;
   // Kept as strings so a cleared number input stays empty rather than 0.
   minID: string;
   maxID: string;
@@ -15,6 +19,8 @@ export interface ActivityFilters {
 
 export function emptyActivityFilters(): ActivityFilters {
   return {
+    model: "",
+    src: "",
     minID: "",
     maxID: "",
     status: "",
@@ -27,6 +33,8 @@ export function emptyActivityFilters(): ActivityFilters {
 }
 
 const STRING_KEYS = [
+  "model",
+  "src",
   "minID",
   "maxID",
   "status",
@@ -36,6 +44,9 @@ const STRING_KEYS = [
   "maxTPS",
   "hasCapture",
 ] as const;
+
+/** Query parameters this page owns in the URL (ui-redesign 5.2). */
+const QUERY_KEYS = ["model", "status", "src"] as const;
 
 /**
  * normalizeActivityFilters coerces an unknown value (typically JSON restored
@@ -84,10 +95,14 @@ function toPositiveNumber(value: string): number | null {
 
 /**
  * appendActivityFilters writes the set filters onto a URLSearchParams as the
- * params /api/metrics/activity accepts. It never writes "model": the model a
- * caller pins is set separately by getActivity.
+ * params /api/metrics/activity accepts. The pinned model rides along so the
+ * stats, inspect and export endpoints describe exactly the rows the table
+ * shows (getActivity forwards it as its "model" query param).
  */
 export function appendActivityFilters(query: URLSearchParams, filters: ActivityFilters): void {
+  if (filters.model.trim() !== "") query.set("model", filters.model.trim());
+  if (filters.src.trim() !== "") query.set("src_prefix", filters.src.trim());
+
   const minID = toPositiveInt(filters.minID);
   if (minID !== null) query.set("min_id", String(minID));
 
@@ -107,4 +122,31 @@ export function appendActivityFilters(query: URLSearchParams, filters: ActivityF
   if (filters.hasCapture === "true" || filters.hasCapture === "false") {
     query.set("has_capture", filters.hasCapture);
   }
+}
+
+/**
+ * filtersFromQuery merges the page's URL state (`?model=&status=&src=`) over
+ * `base` (the filters restored from localStorage). URL values win on entry
+ * (ui-redesign 5.2); parameters that are absent leave the stored value alone,
+ * and a present-but-empty value clears it.
+ */
+export function filtersFromQuery(query: URLSearchParams, base: ActivityFilters): ActivityFilters {
+  const next: ActivityFilters = { ...base };
+  for (const key of QUERY_KEYS) {
+    const value = query.get(key);
+    if (value !== null) next[key] = value;
+  }
+  return next;
+}
+
+/**
+ * queryPatchFromFilters renders the URL patch that mirrors `filters`: set
+ * params for the three URL-owned values, null to drop them from the query.
+ */
+export function queryPatchFromFilters(filters: ActivityFilters): Record<string, string | null> {
+  const patch: Record<string, string | null> = {};
+  for (const key of QUERY_KEYS) {
+    patch[key] = filters[key].trim() !== "" ? filters[key].trim() : null;
+  }
+  return patch;
 }

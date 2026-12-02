@@ -10,7 +10,8 @@
     "agent": "tsx src/cli/docsAgent.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "size": "node scripts/size-report.mjs"
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.2",

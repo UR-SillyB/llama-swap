@@ -4,11 +4,14 @@
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { copyText } from "../../lib/clipboard";
   import { copyPngToClipboard, downloadPngBlob } from "../../lib/tableImage";
+  import { toast } from "../../stores/toast";
 
   interface Props {
     markdown: string;
     open: boolean;
     onclose: () => void;
+    /** Initial tab for this opening of the dialog. */
+    initialTab?: "markdown" | "screenshot";
     /** Produces the table's PNG on demand (JIT). The Screenshot tab and its
      *  buttons are hidden when it is not provided. */
     captureScreenshot?: () => Promise<Blob>;
@@ -18,7 +21,7 @@
 
   type Feedback = "idle" | "ok" | "failed";
 
-  let { markdown, open, onclose, captureScreenshot, fileName = "table" }: Props = $props();
+  let { markdown, open, onclose, initialTab = "markdown", captureScreenshot, fileName = "table" }: Props = $props();
 
   let contentEl = $state<HTMLElement | null>(null);
   let preEl = $state<HTMLPreElement | null>(null);
@@ -62,7 +65,10 @@
   async function copy() {
     const copied = await copyText(markdown, contentEl);
     status = copied ? "copied" : "failed";
-    if (!copied) selectSource();
+    if (!copied) {
+      selectSource();
+      toast.error("复制失败，请按 Ctrl+C 手动复制");
+    }
     if (statusTimer !== null) clearTimeout(statusTimer);
     statusTimer = setTimeout(() => {
       status = "idle";
@@ -122,15 +128,11 @@
     return capturePending;
   }
 
-  // Start each open from a clean slate: default to Markdown and drop the cached
-  // screenshot so a re-open re-renders the current table. This depends only on
-  // `open` -- writing the state variables below does not create a dependency on
-  // them, so a later tab switch or render does not re-trigger this reset. It is
-  // declared before the capture effect below so a re-open resets the tab before
-  // that effect can start a capture for the previous session's tab.
+  // Start each open from a clean slate on the caller-selected tab and drop the
+  // cached screenshot so a re-open re-renders the current table.
   $effect(() => {
     if (open) {
-      tab = "markdown";
+      tab = initialTab;
       captured = false;
       blobCache = null;
       capturePending = null;
@@ -195,6 +197,7 @@
       }
     } catch (err) {
       console.error("Failed to copy image:", err);
+      toast.error("复制表格截图失败");
       if (seq === captureSeq) {
         copyHint = true;
         preview = "failed";
@@ -217,6 +220,7 @@
       flashFeedback("download", "ok");
     } catch (err) {
       console.error("Failed to download image:", err);
+      toast.error("下载表格截图失败");
       if (seq === captureSeq) {
         preview = "failed";
         flashFeedback("download", "failed");

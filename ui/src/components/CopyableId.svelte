@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { Check, Copy } from "@lucide/svelte";
-  import { copyText } from "$lib/clipboard";
+  import { CopyButton } from "./kit/index.js";
   import { cn } from "$lib/utils.js";
 
   interface Props {
@@ -9,34 +8,9 @@
   }
 
   let { value, class: className }: Props = $props();
-
-  let copied = $state(false);
-  let copyTimer: ReturnType<typeof setTimeout> | null = null;
-
-  async function copy(): Promise<void> {
-    if (!(await copyText(value))) return;
-    copied = true;
-    if (copyTimer !== null) clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copied = false;
-    }, 1500);
-  }
 </script>
 
-<button
-  type="button"
-  onclick={copy}
-  title={copied ? "已复制!" : `复制 ${value}`}
-  aria-label={copied ? `已复制 ${value}` : `复制 ${value}`}
-  class={cn(
-    "group/copy hover:bg-muted inline-flex max-w-full cursor-pointer items-center gap-1 rounded px-1 text-left break-all",
-    className,
-  )}
->
-  <span>{value}</span>
-  {#if copied}
-    <Check class="text-success size-3 shrink-0" />
-  {:else}
-    <Copy class="size-3 shrink-0 opacity-0 transition-opacity group-hover/copy:opacity-60" />
-  {/if}
-</button>
+<span class={cn("inline-flex max-w-full items-center gap-0.5", className)}>
+  <span class="min-w-0 break-all font-mono" title={value}>{value}</span>
+  <CopyButton text={value} label={`复制 ${value}`} size="icon-xs" />
+</span>

@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
 
   interface Props {
+    /** "horizontal" = side-by-side panes, "vertical" = stacked panes. */
     direction: "horizontal" | "vertical";
     storageKey: string;
     leftPanel: Snippet;
@@ -85,22 +86,19 @@
     document.removeEventListener("touchend", handleTouchEnd);
   }
 
-  function handleKeyDown(e: KeyboardEvent): void {
-    const step = 2; // 2% increment for keyboard navigation
-    const key = e.key;
+  function resizeBy(delta: number): void {
+    leftSize = Math.max(minSize, Math.min(100 - minSize, leftSize + delta));
+    saveSize();
+  }
 
-    if (direction === "horizontal" && (key === "ArrowLeft" || key === "ArrowRight")) {
+  function handleKeyDown(e: KeyboardEvent): void {
+    // Side-by-side panes resize with ←/→, stacked panes with ↑/↓; 5% steps.
+    if (direction === "horizontal" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
       e.preventDefault();
-      const delta = key === "ArrowLeft" ? -step : step;
-      const newSize = Math.max(minSize, Math.min(100 - minSize, leftSize + delta));
-      leftSize = newSize;
-      saveSize();
-    } else if (direction === "vertical" && (key === "ArrowUp" || key === "ArrowDown")) {
+      resizeBy(e.key === "ArrowLeft" ? -5 : 5);
+    } else if (direction === "vertical" && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       e.preventDefault();
-      const delta = key === "ArrowUp" ? -step : step;
-      const newSize = Math.max(minSize, Math.min(100 - minSize, leftSize + delta));
-      leftSize = newSize;
-      saveSize();
+      resizeBy(e.key === "ArrowUp" ? -5 : 5);
     }
   }
 
@@ -108,8 +106,18 @@
 
   let handleClass = $derived(
     direction === "horizontal"
-      ? "w-2 h-full cursor-col-resize"
-      : "w-full h-2 cursor-row-resize"
+      ? "w-1.5 cursor-col-resize hover:w-2"
+      : "h-1.5 w-full cursor-row-resize hover:h-2",
+  );
+
+  let handleLabel = $derived(
+    direction === "horizontal" ? "调整左右面板大小" : "调整上下面板大小",
+  );
+
+  // ARIA orientation describes the separator itself: a vertical bar between
+  // side-by-side panes, a horizontal bar between stacked panes.
+  let handleOrientation = $derived<"horizontal" | "vertical">(
+    direction === "horizontal" ? "vertical" : "horizontal",
   );
 
   let leftStyle = $derived(
@@ -125,7 +133,7 @@
   );
 </script>
 
-<div bind:this={containerRef} class="flex {containerClass} h-full w-full gap-2">
+<div bind:this={containerRef} class="flex {containerClass} h-full w-full gap-1.5">
   <div style={leftStyle} class="overflow-hidden">
     {@render leftPanel()}
   </div>
@@ -135,15 +143,16 @@
   <div
     role="separator"
     tabindex="0"
-    class="{handleClass} bg-primary hover:bg-success transition-colors rounded-md flex-shrink-0"
+    class="{handleClass} shrink-0 rounded-full bg-border transition-[width,height,background-color] hover:bg-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     onmousedown={handleMouseDown}
     ontouchstart={handleTouchStart}
     onkeydown={handleKeyDown}
-    aria-label="调整面板大小"
-    aria-orientation={direction}
+    aria-label={handleLabel}
+    aria-orientation={handleOrientation}
     aria-valuenow={Math.round(leftSize)}
     aria-valuemin={minSize}
     aria-valuemax={100 - minSize}
+    aria-valuetext={`${Math.round(leftSize)}%`}
   ></div>
 
   <div style={rightStyle} class="overflow-hidden">

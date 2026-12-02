@@ -1,5 +1,7 @@
 import { get, writable, type Writable } from "svelte/store";
 import { persistentStore } from "../stores/persistent";
+import type { PlaygroundModelRequest, PlaygroundTab } from "../stores/playground";
+import type { ModelMatcher, ModelOption } from "./modelUtils";
 
 export interface PlaygroundInterface {
   /** Persisted selected-model id for this interface. */
@@ -49,4 +51,63 @@ export function createPlaygroundInterface(
   }
 
   return { selectedModel, busy, error, run, cancel };
+}
+
+/**
+ * The matcher each single-model tab passes to ModelSelector. Keeping these in
+ * one place lets the selector recognize which deep-linked request it owns
+ * without adding props to the colour-only interface components.
+ */
+export const PLAYGROUND_TAB_MATCHERS: Record<Exclude<PlaygroundTab, "concurrency">, ModelMatcher> = {
+  chat: { inputModalities: ["text", "image"], outputModalities: ["text"] },
+  images: { outputModalities: ["image"] },
+  speech: { inputModalities: ["text"], outputModalities: ["audio"] },
+  audio: { inputModalities: ["audio"], outputModalities: ["text"] },
+  realtime: { inputModalities: ["audio"], outputModalities: ["audio"] },
+  rerank: { capabilities: ["reranker"] },
+};
+
+function sameList(a: string[] | undefined, b: string[] | undefined): boolean {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function sameMatcher(a: ModelMatcher | undefined, b: ModelMatcher): boolean {
+  return (
+    sameList(a?.capabilities, b.capabilities) &&
+    sameList(a?.inputModalities, b.inputModalities) &&
+    sameList(a?.outputModalities, b.outputModalities) &&
+    (a?.matchAny ?? false) === (b.matchAny ?? false)
+  );
+}
+
+/** The tab whose ModelSelector uses this exact capability matcher. */
+export function playgroundTabForMatcher(matcher: ModelMatcher | undefined): PlaygroundTab | null {
+  for (const [tab, candidate] of Object.entries(PLAYGROUND_TAB_MATCHERS) as [
+    Exclude<PlaygroundTab, "concurrency">,
+    ModelMatcher,
+  ][]) {
+    if (sameMatcher(matcher, candidate)) return tab;
+  }
+  return null;
+}
+
+/**
+ * Resolve a `?model=` request for one ModelSelector.
+ *
+ * Eligibility means the id is one of the options that selector can actually
+ * choose (including aliases, profiles and selectors), not merely that it sits
+ * in the matcher's preferred group. This deliberately accepts models whose
+ * upstream does not report capabilities, such as the fake development models.
+ * The concurrency tab has a request list rather than one selected model, so it
+ * has no selector target. `null` leaves the persisted selection untouched.
+ */
+export function requestedModelForSelector(
+  request: PlaygroundModelRequest | null,
+  matcher: ModelMatcher | undefined,
+  options: ModelOption[],
+): string | null {
+  if (!request || playgroundTabForMatcher(matcher) !== request.tab) return null;
+  return options.some((option) => option.value === request.model) ? request.model : null;
 }
