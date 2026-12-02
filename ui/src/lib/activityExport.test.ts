@@ -284,7 +284,7 @@ describe("activityCellText", () => {
     expect(activityCellText(row, "generated")).toBe((512).toLocaleString());
     expect(activityCellText(row, "drafted")).toBe("50.0% (5/10)");
     expect(activityCellText(row, "prompt_speed")).toBe("123.46 t/s");
-    expect(activityCellText(row, "gen_speed")).toBe("unknown");
+    expect(activityCellText(row, "gen_speed")).toBe("未知");
     expect(activityCellText(row, "duration")).toBe("2.50s");
     expect(activityCellText(row, "meta")).toBe("user=bob; tier=gold");
   });
@@ -379,8 +379,8 @@ describe("summaryMarkdown", () => {
         "| Range | - |",
         "| Duration | 0.00s |",
         "| Cached | 0 |",
-        "| Prompt | 0 (unknown) |",
-        "| Generated | 0 (unknown) |",
+        "| Prompt | 0 (未知) |",
+        "| Generated | 0 (未知) |",
         "| Drafted | - |",
       ].join("\n")
     );

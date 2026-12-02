@@ -12,6 +12,7 @@
   import ModelLogsTab from "../components/model/ModelLogsTab.svelte";
   import ModelDetailsTab from "../components/model/ModelDetailsTab.svelte";
   import { modelServerPath } from "../lib/modelUtils";
+  import { modelStateBadgeClass, modelStateLabel } from "../lib/localize";
   import { formatAbsoluteTime, formatUptime } from "../lib/format";
 
   let modelId = $derived($params?.id ?? "");
@@ -71,13 +72,12 @@
               {#if hasName}
                 <CopyableId value={model.id} class="-ml-1 font-mono text-xs" />
               {/if}
-              <span class="text-xs uppercase tracking-wide">{model.state}</span>
-              {#if percent !== undefined}
-                <span class="text-xs tabular-nums">{percent}%</span>
-              {/if}
+              <span class={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${modelStateBadgeClass(model.state)}`}>
+                {modelStateLabel(model.state)}{#if percent !== undefined}&nbsp;{percent}%{/if}
+              </span>
               {#if isReady}
-                <span class="text-xs" title={readySince ? `就绪时间: ${formatAbsoluteTime(readySince)}` : undefined}>
-                  已运行 {uptime}
+                <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px]" title={readySince ? `就绪时间: ${formatAbsoluteTime(readySince)}` : undefined}>
+                  已连续运行 {uptime}
                 </span>
               {/if}
             </div>

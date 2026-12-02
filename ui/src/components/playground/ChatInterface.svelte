@@ -191,7 +191,7 @@
       known.length > 0 &&
       !known.some((m) => m.id === settings.model || m.aliases?.includes(settings.model));
     if (gone) {
-      historyNotice = `Model "${settings.model}" is no longer available; using the selected model instead.`;
+      historyNotice = `模型 "${settings.model}" 当前已不可用，已保持当前选中模型。`;
     } else {
       selectedModelStore.set(settings.model);
     }
@@ -308,8 +308,8 @@
       patchLast({ interrupted: "cancelled" });
       return;
     }
-    const message = error instanceof Error ? error.message : "An error occurred";
-    patchLast({ content: lastText() + `\n\n**Error:** ${message}`, interrupted: "error" });
+    const message = error instanceof Error ? error.message : "发生未知错误";
+    patchLast({ content: lastText() + `\n\n**错误：** ${message}`, interrupted: "error" });
   }
 
   /** The conversation to send, with the optional system prompt prepended. */

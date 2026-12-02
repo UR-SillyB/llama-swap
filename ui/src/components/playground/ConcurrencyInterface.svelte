@@ -27,7 +27,7 @@
 
   const LOAD_MARKER = "━━━━━";
 
-  const DEFAULT_PROMPT = "Write a few sentences about the history of computing.";
+  const DEFAULT_PROMPT = "请用几句话简要介绍计算技术的发展历史。";
   const DEFAULT_MAX_TOKENS = 256;
 
   const promptStore = persistentStore<string>("concurrency-prompt", DEFAULT_PROMPT);

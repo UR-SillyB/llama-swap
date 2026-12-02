@@ -139,7 +139,7 @@
     onmousedown={handleMouseDown}
     ontouchstart={handleTouchStart}
     onkeydown={handleKeyDown}
-    aria-label="Resize panels"
+    aria-label="调整面板大小"
     aria-orientation={direction}
     aria-valuenow={Math.round(leftSize)}
     aria-valuemin={minSize}

@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>llama-swap · 算力与服务导航</title>
+  <link rel="icon" href="./favicon.ico" />
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #f1f3f6;
+      --border: #e3e6ec;
+      --text: #111827;
+      --muted: #5b6475;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.12);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.14);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.12);
+      --purple: #7c3aed;
+      --purple-soft: rgba(124, 58, 237, 0.12);
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.04);
+      --radius: 14px;
+    }
+
+    html.dark {
+      --bg: #0b0e14;
+      --surface: #131822;
+      --surface-2: #1b2230;
+      --border: #252e3f;
+      --text: #eef2f8;
+      --muted: #9aa5b8;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --green: #4ade80;
+      --green-soft: rgba(74, 222, 128, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+    code, pre {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 20px 48px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #7c3aed);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.5px;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .brand-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--muted);
+    }
+    .dot.ok { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .btn:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover {
+      opacity: 0.92;
+      border-color: var(--accent);
+    }
+    .btn-danger {
+      color: var(--red);
+    }
+    .btn-danger:hover {
+      border-color: var(--red);
+      background: var(--red-soft);
+    }
+    .btn-sm {
+      padding: 4px 9px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+
+    /* Telemetry Strip */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 17px;
+      box-shadow: var(--shadow);
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .metric-big {
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.3px;
+    }
+    .metric-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .bar-track {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+      margin-top: 9px;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #2563eb, #7c3aed);
+      transition: width 0.35s ease;
+    }
+    .bar-fill.high {
+      background: linear-gradient(90deg, #d97706, #dc2626);
+    }
+
+    .running-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .running-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      border: 1px solid rgba(22, 163, 74, 0.25);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .running-pill.starting {
+      background: var(--amber-soft);
+      border-color: rgba(217, 119, 6, 0.3);
+    }
+    .pill-x {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .pill-x:hover { color: var(--red); }
+
+    /* Sections */
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 24px 0 12px;
+    }
+    .section-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .section-hint {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .grid-dash {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .grid-apps {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 14px;
+    }
+    .grid-caps {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.14s ease, border-color 0.15s ease;
+    }
+    a.card:hover {
+      border-color: var(--accent);
+      transform: translateY(-2px);
+    }
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .icon-box {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: grid;
+      place-items: center;
+      font-size: 17px;
+      flex-shrink: 0;
+    }
+    .icon-box.purple { background: var(--purple-soft); color: var(--purple); }
+    .icon-box.green { background: var(--green-soft); color: var(--green); }
+    .icon-box.amber { background: var(--amber-soft); color: var(--amber); }
+
+    .card-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .card-desc {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .badge.ready {
+      background: var(--green-soft);
+      color: var(--green);
+      border-color: rgba(22, 163, 74, 0.25);
+    }
+    .badge.starting {
+      background: var(--amber-soft);
+      color: var(--amber);
+      border-color: rgba(217, 119, 6, 0.3);
+    }
+    .badge.accent {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(37, 99, 235, 0.25);
+    }
+
+    .endpoint-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .endpoint-path {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+    }
+    .card-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .chip.ready {
+      border-color: rgba(22, 163, 74, 0.38);
+      background: var(--green-soft);
+    }
+
+    /* Filter toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tab {
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .search-input {
+      padding: 7px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      min-width: 210px;
+      outline: none;
+    }
+    .search-input:focus {
+      border-color: var(--accent);
+    }
+
+    /* Modal for voices / curl */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 620px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+      padding: 18px 20px;
+      max-height: 82vh;
+      overflow: auto;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .modal-title { font-size: 15.5px; font-weight: 700; }
+    pre.code-block {
+      margin: 0;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: var(--text);
+      color: var(--bg);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 60;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+  <script>
+    (function () {
+      try {
+        var mode = JSON.parse(localStorage.getItem("theme-mode") || '"system"');
+        var dark = mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.classList.add("dark");
+      } catch (e) {
+        if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+          document.documentElement.classList.add("dark");
+        }
+      }
+    })();
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">LS</div>
+        <div>
+          <div class="brand-title">
+            <span>llama-swap 算力与服务门户</span>
+            <span class="badge accent" id="version-badge">加载中...</span>
+          </div>
+          <div class="brand-sub">
+            <span><span class="dot" id="sse-dot"></span> <span id="sse-text">正在连接实时事件流...</span></span>
+            <span id="host-info"></span>
+          </div>
+        </div>
+      </div>
+      <div class="actions">
+        <a class="btn btn-primary" href="./ui/">进入完整看板</a>
+        <a class="btn" href="./ui/#/playground">Playground</a>
+        <a class="btn" href="./upstream/image-gateway/">AI 创作台</a>
+        <a class="btn" href="./comfyui/">ComfyUI</a>
+        <a class="btn" href="./upstream/mineru/">MinerU</a>
+        <button class="btn btn-danger" id="btn-unload-all" type="button">释放全部模型</button>
+        <button class="btn" id="btn-theme" type="button" title="切换浅色/深色主题">主题</button>
+      </div>
+    </header>
+
+    <section class="telemetry-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <span id="gpu-name">GPU 显存与负载</span>
+          <span id="gpu-extra">--</span>
+        </div>
+        <div class="metric-big" id="gpu-vram">-- / --</div>
+        <div class="metric-sub" id="gpu-sub">等待硬件采样...</div>
+        <div class="bar-track"><div class="bar-fill" id="gpu-bar"></div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span>系统内存与负载</span>
+          <span id="cpu-cores">--</span>
+        </div>
+        <div class="metric-big" id="sys-ram">-- / --</div>
+        <div class="metric-sub" id="sys-sub">等待系统采样...</div>
+        <div class="bar-track"><div class="bar-fill" id="ram-bar"></div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span>当前运行中实例</span>
+          <span id="running-count">0 个</span>
+        </div>
+        <div class="running-pills" id="running-pills">
+          <span class="metric-sub">暂无活跃模型（按需自动拉起）</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="section-head">
+      <div class="section-title">核心看板与控制台</div>
+      <div class="section-hint">保留原 llama-swap 完整管理界面于 <code>/ui/</code></div>
+    </div>
+    <section class="grid-dash">
+      <a class="card" href="./ui/#/models">
+        <div class="card-top">
+          <div class="card-title-wrap">
+            <div class="icon-box">📦</div>
+            <div>
+              <div class="card-title">模型与 Capacity 看板</div>
+              <div class="card-desc">启停、显存/内存预算、别名与配置</div>
+            </div>
+          </div>
+        </div>
+      </a>
+      <a class="card" href="./ui/#/activity">
+        <div class="card-top">
+          <div class="card-title-wrap">
+            <div class="icon-box green">⚡</div>
+            <div>
+              <div class="card-title">请求活动与速度统计</div>
+              <div class="card-desc">实时生成速率、首字延迟、调用历史</div>
+            </div>
+          </div>
+        </div>
+      </a>
+      <a class="card" href="./ui/#/playground">
+        <div class="card-top">
+          <div class="card-title-wrap">
+            <div class="icon-box purple">🧪</div>
+            <div>
+              <div class="card-title">Playground 在线测试</div>
+              <div class="card-desc">对话、生图、重排、实时语音与文档助手</div>
+            </div>
+          </div>
+        </div>
+      </a>
+      <a class="card" href="./ui/#/performance">
+        <div class="card-top">
+          <div class="card-title-wrap">
+            <div class="icon-box amber">📈</div>
+            <div>
+              <div class="card-title">性能监控曲线</div>
+              <div class="card-desc">GPU 功耗/温度/频率与内存趋势</div>
+            </div>
+          </div>
+        </div>
+      </a>
+      <a class="card" href="./ui/#/hardware">
+        <div class="card-top">
+          <div class="card-title-wrap">
+            <div class="icon-box">🖥️</div>
+            <div>
+              <div class="card-title">硬件与系统环境</div>
+              <div class="card-desc">CPU / GPU 规格探测与基准测试</div>
+            </div>
+          </div>
+        </div>
+      </a>
+      <a class="card" href="./ui/#/logs">
+        <div class="card-top">
+          <div class="card-title-wrap">
+            <div class="icon-box">📜</div>
+            <div>
+              <div class="card-title">实时日志 & 设置</div>
+              <div class="card-desc">代理与上游进程日志流查看</div>
+            </div>
+          </div>
+        </div>
+      </a>
+    </section>
+
+    <div class="section-head">
+      <div class="section-title">独立 Web 应用</div>
+      <div class="section-hint">由 llama-swap 统一按需唤醒、显存置换与空闲回收</div>
+    </div>
+    <section class="grid-apps" id="webapps-grid"></section>
+
+    <div class="section-head">
+      <div>
+        <div class="section-title">AI 能力接口与实时模型状态</div>
+        <div class="section-hint">基于当前配置实时更新；点击端点可一键复制完整调用地址</div>
+      </div>
+      <div class="toolbar">
+        <div class="tabs" id="cap-tabs">
+          <button class="tab active" data-tab="all" type="button">全部</button>
+          <button class="tab" data-tab="llm" type="button">对话 / 视觉 LLM</button>
+          <button class="tab" data-tab="media" type="button">生图 / 视频 / 音乐</button>
+          <button class="tab" data-tab="audio" type="button">语音 TTS / 转录</button>
+          <button class="tab" data-tab="rag" type="button">向量 / 重排 / OCR</button>
+        </div>
+        <input class="search-input" id="search-input" type="search" placeholder="筛选模型名或端点..." />
+      </div>
+    </div>
+    <section class="grid-caps" id="caps-grid"></section>
+  </div>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="modal-title" id="modal-title">详情</div>
+        <button class="btn btn-sm" id="modal-close" type="button">关闭</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      var state = {
+        models: [],
+        hardware: null,
+        perf: null,
+        activeTab: "all",
+        query: "",
+      };
+
+      function absUrl(relPath) {
+        return new URL(relPath, window.location.href).href;
+      }
+
+      function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function showToast(msg) {
+        var t = document.getElementById("toast");
+        t.textContent = msg;
+        t.classList.add("show");
+        clearTimeout(t._timer);
+        t._timer = setTimeout(function () { t.classList.remove("show"); }, 1800);
+      }
+
+      function copyText(txt, label) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            showToast((label || "已复制") + ": " + txt);
+          }).catch(function () { fallbackCopy(txt, label); });
+        } else {
+          fallbackCopy(txt, label);
+        }
+      }
+
+      function fallbackCopy(txt, label) {
+        var ta = document.createElement("textarea");
+        ta.value = txt;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast((label || "已复制") + ": " + txt);
+        } catch (e) {
+          showToast("复制失败，请手动复制");
+        }
+        document.body.removeChild(ta);
+      }
+
+      function fmtBytes(bytes) {
+        if (!bytes || bytes <= 0) return "0 B";
+        var units = ["B", "KB", "MB", "GB", "TB"];
+        var i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+        var val = bytes / Math.pow(1024, i);
+        return (val >= 100 ? val.toFixed(0) : val.toFixed(1)) + " " + units[i];
+      }
+
+      function stateLabel(st) {
+        if (st === "ready") return "运行中";
+        if (st === "starting") return "启动中";
+        if (st === "stopping") return "停止中";
+        return "待机·按需唤醒";
+      }
+
+      function openModal(title, node) {
+        document.getElementById("modal-title").textContent = title;
+        var body = document.getElementById("modal-body");
+        body.innerHTML = "";
+        body.appendChild(node);
+        document.getElementById("modal").classList.add("open");
+      }
+
+      function closeModal() {
+        document.getElementById("modal").classList.remove("open");
+      }
+
+      document.getElementById("modal-close").addEventListener("click", closeModal);
+      document.getElementById("modal").addEventListener("click", function (e) {
+        if (e.target === this) closeModal();
+      });
+
+      // Theme sync with /ui/
+      function currentThemeMode() {
+        try {
+          return JSON.parse(localStorage.getItem("theme-mode") || '"system"');
+        } catch (e) {
+          return "system";
+        }
+      }
+
+      function applyTheme(mode) {
+        try {
+          localStorage.setItem("theme-mode", JSON.stringify(mode));
+        } catch (e) {}
+        var dark = mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        var btn = document.getElementById("btn-theme");
+        btn.textContent = mode === "dark" ? "主题: 深色" : mode === "light" ? "主题: 浅色" : "主题: 跟随系统";
+      }
+
+      applyTheme(currentThemeMode());
+      document.getElementById("btn-theme").addEventListener("click", function () {
+        var cur = currentThemeMode();
+        var next = cur === "system" ? "dark" : cur === "dark" ? "light" : "system";
+        applyTheme(next);
+      });
+
+      // Unload actions
+      function unloadModel(id) {
+        fetch("./api/models/unload/" + encodeURIComponent(id), { method: "POST" })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            showToast("正在卸载: " + id);
+          })
+          .catch(function (err) {
+            showToast("卸载失败: " + err.message);
+          });
+      }
+
+      document.getElementById("btn-unload-all").addEventListener("click", function () {
+        if (!confirm("确认释放当前所有运行中的模型？")) return;
+        fetch("./api/models/unload", { method: "POST" })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            showToast("已发送全部释放请求");
+          })
+          .catch(function (err) {
+            showToast("释放失败: " + err.message);
+          });
+      });
+
+      // Voice preview modal for TTS models
+      function showVoices(modelId) {
+        var box = el("div");
+        var loading = el("div", "card-desc", "正在查询 " + modelId + " 音色列表（若未启动将自动唤醒，稍候）...");
+        box.appendChild(loading);
+        openModal(modelId + " 可用音色列表", box);
+        fetch("./v1/audio/voices?model=" + encodeURIComponent(modelId))
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            return r.json();
+          })
+          .then(function (data) {
+            box.innerHTML = "";
+            var voices = Array.isArray(data.voices) ? data.voices : [];
+            if (!voices.length) {
+              box.appendChild(el("div", "card-desc", "未扫描到音色"));
+              return;
+            }
+            var wrap = el("div", "chip-list");
+            voices.forEach(function (v) {
+              var name = typeof v === "string" ? v : (v.id || v.name || JSON.stringify(v));
+              var b = el("button", "chip", name);
+              b.type = "button";
+              b.style.cursor = "pointer";
+              b.title = "点击复制音色名";
+              b.addEventListener("click", function () { copyText(name, "已复制音色"); });
+              wrap.appendChild(b);
+            });
+            box.appendChild(wrap);
+            var curlTip = el("pre", "code-block");
+            curlTip.style.marginTop = "12px";
+            curlTip.textContent =
+              'curl -X POST "' + absUrl("./v1/audio/speech") + '" \\\n' +
+              '  -H "Content-Type: application/json" \\\n' +
+              '  -d \'{"model":"' + modelId + '","voice":"' + (typeof voices[0] === "string" ? voices[0] : "default") + '","input":"你好，这是语音合成测试。"}\' \\\n' +
+              '  -o speech.mp3';
+            box.appendChild(curlTip);
+          })
+          .catch(function (err) {
+            box.innerHTML = "";
+            box.appendChild(el("div", "card-desc", "获取音色失败: " + err.message));
+          });
+      }
+
+      function renderTelemetry() {
+        // Hardware + Performance snapshot
+        var snap = state.perf;
+        var hw = state.hardware;
+        if (hw && hw.cpu) {
+          document.getElementById("cpu-cores").textContent =
+            (hw.cpu.logical_thread_count || "--") + " 线程";
+          document.getElementById("host-info").textContent = hw.cpu.model || "";
+        }
+
+        if (snap && snap.enabled && Array.isArray(snap.metrics)) {
+          var devs = snap.devices || [];
+          var metrics = snap.metrics;
+
+          // Pick primary discrete GPU (prefer nvidia-smi or largest gpu.mem.total)
+          var gpuDevs = devs.filter(function (d) { return d.kind === "gpu"; });
+          var bestGpu = null;
+          var bestMem = -1;
+          gpuDevs.forEach(function (g) {
+            var gm = metrics.filter(function (m) { return m.device === g.id; });
+            var total = gm.find(function (m) { return m.metric === "gpu.mem.total"; });
+            var nv = gm.some(function (m) { return m.source === "nvidia-smi"; });
+            var score = (nv ? 1e15 : 0) + (total ? total.value : 0);
+            if (score > bestMem) {
+              bestMem = score;
+              bestGpu = g;
+            }
+          });
+
+          if (bestGpu) {
+            var gmMap = {};
+            metrics.filter(function (m) { return m.device === bestGpu.id; }).forEach(function (m) {
+              gmMap[m.metric] = m.value;
+            });
+            var used = gmMap["gpu.mem.used"] || 0;
+            var total = gmMap["gpu.mem.total"] || 0;
+            var pct = total > 0 ? Math.min(100, (used / total) * 100) : 0;
+            document.getElementById("gpu-name").textContent = bestGpu.name || "GPU";
+            document.getElementById("gpu-vram").textContent = fmtBytes(used) + " / " + fmtBytes(total);
+            document.getElementById("gpu-extra").textContent = pct.toFixed(1) + "%";
+            var parts = [];
+            if (gmMap["gpu.util"] !== undefined) parts.push("利用率 " + gmMap["gpu.util"].toFixed(0) + "%");
+            if (gmMap["gpu.temp"] !== undefined) parts.push("温度 " + gmMap["gpu.temp"].toFixed(0) + "°C");
+            if (gmMap["gpu.power"] !== undefined) parts.push("功耗 " + gmMap["gpu.power"].toFixed(0) + "W");
+            document.getElementById("gpu-sub").textContent = parts.join(" · ") || "实时采样正常";
+            var gbar = document.getElementById("gpu-bar");
+            gbar.style.width = pct.toFixed(1) + "%";
+            gbar.classList.toggle("high", pct >= 85);
+          }
+
+          var sysMap = {};
+          metrics.filter(function (m) { return m.device === "system"; }).forEach(function (m) {
+            sysMap[m.metric] = m.value;
+          });
+          if (sysMap["mem.total"]) {
+            var mUsed = sysMap["mem.used"] || 0;
+            var mTotal = sysMap["mem.total"] || 0;
+            var mPct = mTotal > 0 ? Math.min(100, (mUsed / mTotal) * 100) : 0;
+            document.getElementById("sys-ram").textContent = fmtBytes(mUsed) + " / " + fmtBytes(mTotal);
+            document.getElementById("sys-sub").textContent =
+              "占用 " + mPct.toFixed(1) + "%" +
+              (sysMap["load.1m"] !== undefined ? " · 1m 负载 " + sysMap["load.1m"].toFixed(2) : "");
+            var rbar = document.getElementById("ram-bar");
+            rbar.style.width = mPct.toFixed(1) + "%";
+            rbar.classList.toggle("high", mPct >= 85);
+          }
+        }
+
+        // Running models
+        var active = state.models.filter(function (m) {
+          return m.state === "ready" || m.state === "starting";
+        });
+        document.getElementById("running-count").textContent = active.length + " 个";
+        var pills = document.getElementById("running-pills");
+        pills.innerHTML = "";
+        if (!active.length) {
+          pills.appendChild(el("span", "metric-sub", "暂无活跃模型（请求到达时按需自动拉起）"));
+          return;
+        }
+        active.forEach(function (m) {
+          var pill = el("span", "running-pill" + (m.state === "starting" ? " starting" : ""));
+          var link = el("a", null, m.id + (m.last_tps ? " · " + m.last_tps.toFixed(1) + " t/s" : ""));
+          link.href = "./ui/#/models/" + encodeURIComponent(m.id);
+          pill.appendChild(link);
+          var x = el("button", "pill-x", "✕");
+          x.type = "button";
+          x.title = "卸载 " + m.id;
+          x.addEventListener("click", function () { unloadModel(m.id); });
+          pill.appendChild(x);
+          pills.appendChild(pill);
+        });
+      }
+
+      function makeEndpointRow(method, path) {
+        var row = el("div", "endpoint-row");
+        var code = el("code", "endpoint-path", method + " " + absUrl(path));
+        var copyBtn = el("button", "btn btn-sm", "复制");
+        copyBtn.type = "button";
+        copyBtn.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          copyText(absUrl(path), "已复制地址");
+        });
+        row.appendChild(code);
+        row.appendChild(copyBtn);
+        return row;
+      }
+
+      function renderWebApps() {
+        var grid = document.getElementById("webapps-grid");
+        grid.innerHTML = "";
+        var byId = {};
+        state.models.forEach(function (m) { byId[m.id] = m; });
+
+        var apps = [
+          {
+            id: "image-gateway",
+            title: "AI 创作工作台（生图 / 改图 / 视频 / 音乐）",
+            icon: "🖼️",
+            iconClass: "purple",
+            href: "./upstream/image-gateway/",
+            desc: "极简一键创作界面：支持 Qwen 2.1 / MOSS / MiniMax-H3 生图改图、H3 视频、ACE-Step 音乐与作品历史。",
+            endpoint: "./upstream/image-gateway/",
+            alwaysShow: true,
+          },
+          {
+            id: "comfyui_auto",
+            title: "ComfyUI 专业节点画布",
+            icon: "🎨",
+            iconClass: "purple",
+            href: "./comfyui/",
+            desc: "完整节点流可视化工作台；适合手动调整采样器、LoRA 与自定义节点。",
+            endpoint: "./comfyui/",
+            alwaysShow: true,
+          },
+          {
+            id: "mineru",
+            title: "MinerU PDF / OCR 解析网页",
+            icon: "📄",
+            iconClass: "amber",
+            href: "./upstream/mineru/",
+            desc: "Gradio 可视化文档解析界面 + 单步解析 API 共存；支持 PDF/图片转 Markdown 与 ZIP 打包下载。",
+            endpoint: "./upstream/mineru/v1/file_parse",
+            alwaysShow: true,
+          },
+        ];
+
+        if (byId["audiocpp_auto"]) {
+          apps.push({
+            id: "audiocpp_auto",
+            title: "Audio.cpp WebUI",
+            icon: "🎙️",
+            iconClass: "green",
+            href: "./audiocpp/",
+            desc: "音频处理前端工作台。",
+            endpoint: "./audiocpp/",
+            alwaysShow: true,
+          });
+        }
+
+        apps.forEach(function (app) {
+          var m = byId[app.id];
+          var card = el("div", "card");
+          var top = el("div", "card-top");
+          var titleWrap = el("div", "card-title-wrap");
+          titleWrap.appendChild(el("div", "icon-box " + app.iconClass, app.icon));
+          var textBox = el("div");
+          textBox.appendChild(el("div", "card-title", app.title));
+          textBox.appendChild(el("div", "card-desc", app.desc));
+          titleWrap.appendChild(textBox);
+          top.appendChild(titleWrap);
+
+          var statusText = m ? stateLabel(m.state) : "未配置";
+          var badgeClass = m ? (m.state === "ready" ? "ready" : m.state === "starting" ? "starting" : "") : "";
+          top.appendChild(el("span", "badge " + badgeClass, statusText));
+          card.appendChild(top);
+
+          card.appendChild(makeEndpointRow("GET", app.href));
+          if (app.endpoint !== app.href) {
+            card.appendChild(makeEndpointRow("POST", app.endpoint));
+          }
+
+          var foot = el("div", "card-footer");
+          var meta = el("span", "card-desc", m ? ("关联模型: " + m.id + (m.ttl ? " · TTL " + m.ttl + "s" : "")) : "未在 config.yaml 中启用");
+          foot.appendChild(meta);
+          var btns = el("div", "actions");
+          if (m && m.state === "ready") {
+            var unloadBtn = el("button", "btn btn-sm btn-danger", "释放");
+            unloadBtn.type = "button";
+            unloadBtn.addEventListener("click", function () { unloadModel(m.id); });
+            btns.appendChild(unloadBtn);
+          }
+          var openBtn = el("a", "btn btn-sm btn-primary", "打开网页 ↗");
+          openBtn.href = app.href;
+          openBtn.target = "_blank";
+          openBtn.rel = "noopener";
+          btns.appendChild(openBtn);
+          foot.appendChild(btns);
+          card.appendChild(foot);
+          grid.appendChild(card);
+        });
+      }
+
+      function classifyModel(m) {
+        var id = (m.id || "").toLowerCase();
+        var desc = (m.description || "").toLowerCase();
+        if (id === "comfyui_auto" || id === "audiocpp_auto") return "webapp";
+        if (id === "image-gateway" || id.includes("image") || id.includes("video") || id.includes("music")) return "media";
+        if (id.includes("tts") || id.includes("whisper") || id.includes("indextts") || id.includes("kokoro")) return "audio";
+        if (id.includes("embed") || id.includes("bge-m3") || id.includes("rerank") || id.includes("mineru") || desc.includes("ocr")) return "rag";
+        return "llm";
+      }
+
+      function renderCapabilityCards() {
+        var grid = document.getElementById("caps-grid");
+        grid.innerHTML = "";
+        var q = state.query.trim().toLowerCase();
+        var tab = state.activeTab;
+
+        var byId = {};
+        state.models.forEach(function (m) { byId[m.id] = m; });
+
+        var cards = [];
+
+        // 1. Media Gateway cards (Image / Edit / Video / Music)
+        var gw = byId["image-gateway"];
+        var comfy = byId["comfyui_auto"];
+        var mediaState = (comfy && comfy.state === "ready") ? "ready" : (comfy && comfy.state === "starting") ? "starting" : (gw ? gw.state : "stopped");
+        if (gw) {
+          var aliases = gw.aliases || [];
+          cards.push({
+            cat: "media",
+            title: "文生图 & 图像编辑（Image Gateway）",
+            icon: "🖼️",
+            iconClass: "purple",
+            state: mediaState,
+            desc: "经 image-gateway 自动联动 ComfyUI 生图与改图工作流。",
+            models: aliases.filter(function (a) { return a.includes("image") || a.includes("qwen") || a.includes("moss") || a === "minimax-h3"; }),
+            endpoints: [
+              { method: "POST", path: "./v1/images/generations" },
+              { method: "POST", path: "./v1/images/edits" },
+            ],
+            detailHref: "./ui/#/models/image-gateway",
+          });
+          cards.push({
+            cat: "media",
+            title: "MiniMax-H3 视频生成 + 原生音频",
+            icon: "🎬",
+            iconClass: "purple",
+            state: mediaState,
+            desc: "支持带音频轨视频生成（Turbo 8 步，经 image-gateway 调度 ComfyUI）。",
+            models: aliases.filter(function (a) { return a.includes("video"); }).concat(["minimax-h3-video"]).filter(function (v, i, a) { return a.indexOf(v) === i; }),
+            endpoints: [
+              { method: "POST", path: "./upstream/image-gateway/v1/videos/generations" },
+            ],
+            detailHref: "./ui/#/models/image-gateway",
+          });
+          cards.push({
+            cat: "media",
+            title: "ACE-Step 1.5 音乐生成",
+            icon: "🎵",
+            iconClass: "purple",
+            state: mediaState,
+            desc: "开源音乐生成模型（1.5 XL SFT），支持多语言人声与器乐创作。",
+            models: aliases.filter(function (a) { return a.includes("ace"); }).concat(["ace-step-1.5"]).filter(function (v, i, a) { return a.indexOf(v) === i; }),
+            endpoints: [
+              { method: "POST", path: "./upstream/image-gateway/v1/audio/music" },
+            ],
+            detailHref: "./ui/#/models/image-gateway",
+          });
+        }
+
+        // 2. Audio TTS & Whisper
+        state.models.forEach(function (m) {
+          var cat = classifyModel(m);
+          if (cat === "audio") {
+            var isTTS = m.id.includes("tts") || m.id.includes("kokoro");
+            var cardObj = {
+              cat: "audio",
+              title: m.name || m.id,
+              icon: isTTS ? "🗣️" : "🎤",
+              iconClass: "green",
+              state: m.state,
+              desc: m.description || m.id,
+              models: [m.id].concat(m.aliases || []),
+              endpoints: [
+                { method: "POST", path: isTTS ? "./v1/audio/speech" : "./v1/audio/transcriptions" },
+              ],
+              detailHref: "./ui/#/models/" + encodeURIComponent(m.id),
+              ttl: m.ttl,
+              voicesModel: isTTS ? m.id : null,
+            };
+            cards.push(cardObj);
+          } else if (cat === "rag") {
+            var isRerank = m.id.includes("rerank");
+            var isMineru = m.id === "mineru";
+            cards.push({
+              cat: "rag",
+              title: m.name || m.id,
+              icon: isMineru ? "📑" : isRerank ? "🎯" : "🧭",
+              iconClass: "amber",
+              state: m.state,
+              desc: m.description || m.id,
+              models: [m.id].concat(m.aliases || []),
+              endpoints: [
+                {
+                  method: "POST",
+                  path: isMineru ? "./upstream/mineru/v1/file_parse" : isRerank ? "./v1/rerank" : "./v1/embeddings",
+                },
+              ],
+              detailHref: "./ui/#/models/" + encodeURIComponent(m.id),
+              ttl: m.ttl,
+              webHref: isMineru ? "./upstream/mineru/" : null,
+            });
+          } else if (cat === "llm") {
+            cards.push({
+              cat: "llm",
+              title: m.name || m.id,
+              icon: "🧠",
+              iconClass: "",
+              state: m.state,
+              desc: (m.description || "大语言模型") + (m.context_length ? " · 上下文 " + Math.round(m.context_length / 1024) + "K" : ""),
+              models: [m.id].concat(m.aliases || []),
+              endpoints: [
+                { method: "POST", path: "./v1/chat/completions" },
+              ],
+              detailHref: "./ui/#/models/" + encodeURIComponent(m.id),
+              tps: m.last_tps,
+              ttl: m.ttl,
+            });
+          }
+        });
+
+        // Sort ready first within category
+        cards.sort(function (a, b) {
+          var ar = a.state === "ready" ? 0 : a.state === "starting" ? 1 : 2;
+          var br = b.state === "ready" ? 0 : b.state === "starting" ? 1 : 2;
+          return ar - br;
+        });
+
+        var filtered = cards.filter(function (c) {
+          if (tab !== "all" && c.cat !== tab) return false;
+          if (!q) return true;
+          var hay = [c.title, c.desc].concat(c.models || []).concat((c.endpoints || []).map(function (e) { return e.path; })).join(" ").toLowerCase();
+          return hay.includes(q);
+        });
+
+        if (!filtered.length) {
+          grid.appendChild(el("div", "panel metric-sub", "没有匹配当前筛选条件的服务或模型。"));
+          return;
+        }
+
+        filtered.forEach(function (c) {
+          var card = el("div", "card");
+          var top = el("div", "card-top");
+          var tw = el("div", "card-title-wrap");
+          tw.appendChild(el("div", "icon-box " + (c.iconClass || ""), c.icon));
+          var tb = el("div");
+          tb.appendChild(el("div", "card-title", c.title));
+          tb.appendChild(el("div", "card-desc", c.desc));
+          tw.appendChild(tb);
+          top.appendChild(tw);
+          var badgeCls = c.state === "ready" ? "ready" : c.state === "starting" ? "starting" : "";
+          top.appendChild(el("span", "badge " + badgeCls, stateLabel(c.state)));
+          card.appendChild(top);
+
+          (c.endpoints || []).forEach(function (ep) {
+            card.appendChild(makeEndpointRow(ep.method, ep.path));
+          });
+
+          if (c.models && c.models.length) {
+            var chips = el("div", "chip-list");
+            c.models.slice(0, 6).forEach(function (name) {
+              var ch = el("span", "chip" + (c.state === "ready" ? " ready" : ""), name);
+              ch.style.cursor = "pointer";
+              ch.title = "点击复制模型名: " + name;
+              ch.addEventListener("click", function () { copyText(name, "已复制模型名"); });
+              chips.appendChild(ch);
+            });
+            card.appendChild(chips);
+          }
+
+          var foot = el("div", "card-footer");
+          var metaText = [];
+          if (c.tps) metaText.push(c.tps.toFixed(1) + " tok/s");
+          if (c.ttl === 0) metaText.push("常驻");
+          else if (c.ttl > 0) metaText.push("TTL " + c.ttl + "s");
+          foot.appendChild(el("span", "card-desc", metaText.join(" · ") || "按需调度"));
+
+          var btns = el("div", "actions");
+          if (c.voicesModel) {
+            var vb = el("button", "btn btn-sm", "查看音色");
+            vb.type = "button";
+            vb.addEventListener("click", function () { showVoices(c.voicesModel); });
+            btns.appendChild(vb);
+          }
+          if (c.webHref) {
+            var wb = el("a", "btn btn-sm btn-primary", "打开网页 ↗");
+            wb.href = c.webHref;
+            wb.target = "_blank";
+            wb.rel = "noopener";
+            btns.appendChild(wb);
+          }
+          if (c.detailHref) {
+            var db = el("a", "btn btn-sm", "看板详情");
+            db.href = c.detailHref;
+            btns.appendChild(db);
+          }
+          foot.appendChild(btns);
+          card.appendChild(foot);
+          grid.appendChild(card);
+        });
+      }
+
+      function renderAll() {
+        renderTelemetry();
+        renderWebApps();
+        renderCapabilityCards();
+      }
+
+      // Tabs & search
+      document.getElementById("cap-tabs").addEventListener("click", function (e) {
+        var btn = e.target.closest(".tab");
+        if (!btn) return;
+        state.activeTab = btn.getAttribute("data-tab") || "all";
+        this.querySelectorAll(".tab").forEach(function (t) {
+          t.classList.toggle("active", t === btn);
+        });
+        renderCapabilityCards();
+      });
+
+      document.getElementById("search-input").addEventListener("input", function () {
+        state.query = this.value;
+        renderCapabilityCards();
+      });
+
+      // Fetch static metadata once + poll telemetry every 3s
+      fetch("./api/version").then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
+        if (v && v.version) {
+          document.getElementById("version-badge").textContent = v.version;
+        } else {
+          document.getElementById("version-badge").textContent = "ready";
+        }
+      }).catch(function () {
+        document.getElementById("version-badge").textContent = "online";
+      });
+
+      fetch("./api/hardware").then(function (r) { return r.ok ? r.json() : null; }).then(function (hw) {
+        if (hw) {
+          state.hardware = hw;
+          renderTelemetry();
+        }
+      }).catch(function () {});
+
+      function pollPerf() {
+        if (document.hidden) return;
+        fetch("./api/performance/snapshot").then(function (r) { return r.ok ? r.json() : null; }).then(function (snap) {
+          if (snap) {
+            state.perf = snap;
+            renderTelemetry();
+          }
+        }).catch(function () {});
+      }
+      pollPerf();
+      setInterval(pollPerf, 3000);
+
+      // SSE modelStatus stream
+      function connectSSE() {
+        var dot = document.getElementById("sse-dot");
+        var label = document.getElementById("sse-text");
+        var es = new EventSource("./api/events");
+        es.onopen = function () {
+          dot.className = "dot ok";
+          label.textContent = "实时状态已同步";
+        };
+        es.onmessage = function (ev) {
+          try {
+            var env = JSON.parse(ev.data);
+            if (env.type === "modelStatus" && env.data) {
+              state.models = JSON.parse(env.data) || [];
+              renderAll();
+            }
+          } catch (e) {}
+        };
+        es.onerror = function () {
+          dot.className = "dot warn";
+          label.textContent = "事件流重连中...";
+        };
+      }
+      connectSSE();
+    })();
+  </script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 const ACCEPTED_IMAGE_FORMATS = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 const MAX_IMAGES_PER_MESSAGE = 5;
-const imageLimitError = `Maximum ${MAX_IMAGES_PER_MESSAGE} images per message`;
+const imageLimitError = `每条消息最多只能附加 ${MAX_IMAGES_PER_MESSAGE} 张图片`;
 
 type ImagePasteEvent = {
   clipboardData: { files: ArrayLike<File> } | null;
@@ -20,7 +20,7 @@ function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.onerror = () => reject(new Error("读取文件失败"));
     reader.readAsDataURL(file);
   });
 }
@@ -35,10 +35,10 @@ export async function appendImageFiles(
 
   for (const file of files) {
     if (!ACCEPTED_IMAGE_FORMATS.includes(file.type)) {
-      return `Invalid file type: ${file.type}. Accepted formats: JPG, PNG, GIF, WEBP`;
+      return `不支持的文件格式：${file.type}，仅支持 JPG、PNG、GIF、WEBP`;
     }
     if (file.size > MAX_IMAGE_SIZE) {
-      return `File too large: ${(file.size / 1024 / 1024).toFixed(1)}MB. Maximum size: 20MB`;
+      return `文件过大：${(file.size / 1024 / 1024).toFixed(1)}MB，最大支持 20MB`;
     }
   }
 
@@ -50,6 +50,6 @@ export async function appendImageFiles(
     replaceImages([...existing, ...dataUrls]);
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : "Failed to process images";
+    return error instanceof Error ? error.message : "处理图片失败";
   }
 }

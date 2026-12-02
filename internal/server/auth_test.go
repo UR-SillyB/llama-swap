@@ -147,6 +147,8 @@ func TestServer_IsCrossSiteBasicAuth(t *testing.T) {
 		{"x-api-key only", "POST", "/api/models/unload", "", "cross-site", "no-cors", "https://evil.example", false},
 		{"lowercase basic scheme cross-site", "GET", "/unload", lowerBasic, "cross-site", "no-cors", "", true},
 		{"cross-site json as text/plain", "POST", "/v1/chat/completions", basic, "cross-site", "navigate", "https://evil.example", true},
+		{"cross-site link to root", "GET", "/", basic, "cross-site", "navigate", "", false},
+		{"cross-site fetch of root", "GET", "/", basic, "cross-site", "no-cors", "", true},
 		{"cross-site link to ui", "GET", "/ui/", basic, "cross-site", "navigate", "", false},
 		{"cross-site fetch of ui", "GET", "/ui/", basic, "cross-site", "no-cors", "", true},
 		{"cross-site navigate to unload", "GET", "/unload", basic, "cross-site", "navigate", "", true},

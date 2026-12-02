@@ -36,7 +36,7 @@ export const themes: { value: ThemeName; label: string }[] = [
   // classic
   { value: "terminal", label: "经典绿终端" },
   { value: "mc", label: "午夜指挥官" },
-  { value: "solarized", label: "Solarized" },
+  { value: "solarized", label: "经典护眼 (Solarized)" },
 ];
 
 function getInitialThemeMode(): ThemeMode {

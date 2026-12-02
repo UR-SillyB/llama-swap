@@ -30,6 +30,8 @@ func TestProcessCommand_ParseLoadingProgress(t *testing.T) {
 		{"progress clamped high", `{"progress":7}`, LoadingProgress{Progress: f(1)}, true},
 		{"progress clamped low", `{"progress":-1}`, LoadingProgress{Progress: f(0)}, true},
 		{"kyojin loading body", `{"status":"loading","source":"kyojin","message":"loading weights, 42% (stage 2 of 4)","progress":0.42,"stage":"weights","stage_index":2,"stage_count":4,"stage_progress":0.7,"elapsed_s":12.5,"eta_s":null,"stage_eta_s":null,"progress_basis":"stages"}`, LoadingProgress{Progress: f(0.42), Message: "loading weights, 42% (stage 2 of 4)"}, true},
+		{"basalt loading body", `{"status":"ok","loaded":false,"loading":true,"percent":94}`, LoadingProgress{Progress: f(0.94), Message: "loading"}, true},
+		{"basalt loading without percent", `{"status":"ok","loaded":false,"loading":true,"percent":null}`, LoadingProgress{Message: "loading"}, true},
 		{"llama-server loading body", `{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}`, LoadingProgress{}, false},
 		{"empty message", `{"message":""}`, LoadingProgress{}, false},
 		{"not json", `Service Unavailable`, LoadingProgress{}, false},
@@ -198,5 +200,107 @@ func TestProcessCommand_LoadingProgressStalls(t *testing.T) {
 				t.Fatalf("EnsureReady error = %v, want one ending in %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestProcessCommand_HealthStillLoadingOn200(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"empty body", "", false},
+		{"plain ok", `{"status":"ok"}`, false},
+		{"basalt loaded", `{"status":"ok","loaded":true,"loading":false,"percent":null}`, false},
+		{"basalt loading", `{"status":"ok","loaded":false,"loading":true,"percent":42}`, true},
+		{"loaded false without loading flag", `{"status":"ok","loaded":false,"loading":false,"percent":null}`, true},
+		{"loading true only", `{"loading":true}`, true},
+		{"status loading", `{"status":"loading"}`, true},
+		{"html body", `<html>ok</html>`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := healthStillLoading([]byte(tt.body)); got != tt.want {
+				t.Errorf("healthStillLoading(%s) = %v, want %v", tt.body, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestProcessCommand_HTTP200LoadingStaysStarting checks that an upstream like
+// Basalt returning HTTP 200 with loaded=false/loading=true does not pass the
+// health check prematurely, reports percent progress, and becomes ready once
+// loaded=true.
+func TestProcessCommand_HTTP200LoadingStaysStarting(t *testing.T) {
+	skipIfNoSimpleResponder(t)
+
+	var polls atomic.Int64
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := polls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if n <= 3 {
+			fmt.Fprintf(w, `{"status":"ok","loaded":false,"loading":true,"percent":%d}`, n*30)
+			return
+		}
+		fmt.Fprint(w, `{"status":"ok","loaded":true,"loading":false,"percent":null}`)
+	}))
+	t.Cleanup(mock.Close)
+
+	cmd, _ := simpleResponderCmd(t, "-silent")
+	p := newProcessCommand(t, config.ModelConfig{
+		Cmd:           cmd,
+		Proxy:         mock.URL,
+		CheckEndpoint: "/health",
+	})
+
+	events := make(chan swaputil.ProcessLoadingEvent, 16)
+	cancel := event.On(func(e swaputil.ProcessLoadingEvent) {
+		if e.ProcessName == p.id {
+			events <- e
+		}
+	})
+	defer cancel()
+
+	var sawProgress atomic.Bool
+	stopWatch := make(chan struct{})
+	defer close(stopWatch)
+	go func() {
+		for {
+			select {
+			case <-stopWatch:
+				return
+			case <-time.After(testPollInterval):
+				if st := p.Status(); st.State == StateStarting && st.Loading != nil && st.Loading.Progress != nil {
+					sawProgress.Store(true)
+				}
+			}
+		}
+	}()
+
+	ctx, cancelCtx := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelCtx()
+	if err := p.EnsureReady(ctx, 1500*time.Millisecond); err != nil {
+		t.Fatalf("EnsureReady: %v", err)
+	}
+	defer p.Stop(testStopTimeout)
+
+	if polls.Load() < 4 {
+		t.Fatalf("polls = %d, want >= 4 (passed prematurely while loaded=false)", polls.Load())
+	}
+	if !sawProgress.Load() {
+		t.Error("Status() never carried loading progress while waiting on HTTP 200 loading")
+	}
+	if st := p.Status(); st.Loading != nil {
+		t.Errorf("Loading = %+v after ready, want nil", st.Loading)
+	}
+
+	select {
+	case e := <-events:
+		if e.Progress == nil || *e.Progress != 0.3 {
+			t.Errorf("first event = %+v, want progress=0.3", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no ProcessLoadingEvent emitted")
 	}
 }

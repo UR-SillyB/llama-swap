@@ -38,19 +38,50 @@ func (lp *LoadingProgress) equal(o *LoadingProgress) bool {
 	return lp.Progress == nil || *lp.Progress == *o.Progress
 }
 
-// parseLoadingProgress reads loading progress from a health check body shaped
-// like {"progress": 0.42, "message": "loading tensors"}. Both fields are
-// optional, but a body with neither, or one that is not a JSON object, is not
-// a progress report. llama-server's 503 body while loading is one such body.
-func parseLoadingProgress(body []byte) (LoadingProgress, bool) {
+type healthPayload struct {
+	Status   string   `json:"status"`
+	Loaded   *bool    `json:"loaded"`
+	Loading  *bool    `json:"loading"`
+	Progress *float64 `json:"progress"`
+	Percent  *float64 `json:"percent"`
+	Message  *string  `json:"message"`
+}
+
+func parseHealthPayload(body []byte) (healthPayload, bool) {
 	if len(body) == 0 || len(body) > maxProgressBodyLen {
-		return LoadingProgress{}, false
+		return healthPayload{}, false
 	}
-	var raw struct {
-		Progress *float64 `json:"progress"`
-		Message  *string  `json:"message"`
-	}
+	var raw healthPayload
 	if err := json.Unmarshal(body, &raw); err != nil {
+		return healthPayload{}, false
+	}
+	return raw, true
+}
+
+// healthStillLoading reports whether an HTTP 200 health body explicitly
+// indicates the upstream is still loading (e.g. Basalt returning HTTP 200 with
+// {"loaded": false, "loading": true} before weights finish loading).
+func healthStillLoading(body []byte) bool {
+	raw, ok := parseHealthPayload(body)
+	if !ok {
+		return false
+	}
+	if raw.Loaded != nil && !*raw.Loaded {
+		return true
+	}
+	if raw.Loading != nil && *raw.Loading {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(raw.Status), "loading")
+}
+
+// parseLoadingProgress reads loading progress from a health check body shaped
+// like {"progress": 0.42, "message": "loading tensors"} or Basalt's
+// {"loading": true, "percent": 42}. Both fields are optional, but a body with
+// neither, or one that is not a JSON object, is not a progress report.
+func parseLoadingProgress(body []byte) (LoadingProgress, bool) {
+	raw, ok := parseHealthPayload(body)
+	if !ok {
 		return LoadingProgress{}, false
 	}
 
@@ -58,9 +89,14 @@ func parseLoadingProgress(body []byte) (LoadingProgress, bool) {
 	if raw.Progress != nil {
 		v := min(max(*raw.Progress, 0), 1)
 		lp.Progress = &v
+	} else if raw.Percent != nil {
+		v := min(max(*raw.Percent/100, 0), 1)
+		lp.Progress = &v
 	}
 	if raw.Message != nil {
 		lp.Message = truncateRunes(strings.TrimSpace(*raw.Message), maxLoadingMessageLen)
+	} else if raw.Loading != nil && *raw.Loading {
+		lp.Message = "loading"
 	}
 	if lp.Progress == nil && lp.Message == "" {
 		return LoadingProgress{}, false

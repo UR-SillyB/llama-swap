@@ -59,7 +59,7 @@
       lorasLoaded = true;
     } catch (err) {
       availableLoras = [];
-      loraError = err instanceof Error ? err.message : "Failed to load LoRAs";
+      loraError = err instanceof Error ? err.message : "加载 LoRA 列表失败";
       lorasLoaded = false;
     } finally {
       isLoadingLoras = false;

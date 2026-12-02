@@ -67,7 +67,7 @@ func isCrossSiteBasicAuth(r *http.Request) bool {
 	case "cross-site", "same-site":
 		// A link from another site to the UI is fine; it only renders pages.
 		if r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" &&
-			(r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/")) {
+			(r.URL.Path == "/" || r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/")) {
 			return false
 		}
 		return true

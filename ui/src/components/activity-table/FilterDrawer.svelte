@@ -76,12 +76,12 @@
         </Select.Trigger>
         <Select.Content>
           <Select.Item value="all">全部</Select.Item>
-          <Select.Item value="chat">对话 (chat)</Select.Item>
-          <Select.Item value="embedding">向量 (embedding)</Select.Item>
-          <Select.Item value="rerank">重排 (rerank)</Select.Item>
-          <Select.Item value="image_generation">生图 (image_generation)</Select.Item>
-          <Select.Item value="speech">语音合成 (speech)</Select.Item>
-          <Select.Item value="transcription">语音转写 (transcription)</Select.Item>
+          <Select.Item value="chat">对话</Select.Item>
+          <Select.Item value="embedding">向量</Select.Item>
+          <Select.Item value="rerank">重排</Select.Item>
+          <Select.Item value="image_generation">生图</Select.Item>
+          <Select.Item value="speech">语音合成</Select.Item>
+          <Select.Item value="transcription">语音转写</Select.Item>
         </Select.Content>
       </Select.Root>
     </div>
@@ -101,7 +101,7 @@
     </div>
 
     <div class="flex flex-col gap-1">
-      <Label for="filter-max-tps" class="text-muted-foreground text-xs">最大 tok/s</Label>
+      <Label for="filter-max-tps" class="text-muted-foreground text-xs">最大速度 (tok/s)</Label>
       <Input
         id="filter-max-tps"
         type="number"

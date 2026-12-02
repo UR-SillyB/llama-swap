@@ -52,7 +52,7 @@ describe("pickSuggestions", () => {
   });
 
   it("asks the question that sends the reader looking for what they are missing", () => {
-    expect(DOCS_SUGGESTIONS).toContain("What can llama-swap do that I'm not using?");
+    expect(DOCS_SUGGESTIONS).toContain("llama-swap 有哪些我还没用到的实用功能？");
   });
 });
 

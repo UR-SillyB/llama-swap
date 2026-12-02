@@ -625,7 +625,7 @@ func TestServer_HandleMetrics_Unavailable(t *testing.T) {
 func TestServer_Redirects(t *testing.T) {
 	s := newTestServer(newStubRouter(nil, ""), newStubRouter(nil, ""))
 
-	for path, want := range map[string]string{"/": "ui/", "/upstream": "ui/#/models"} {
+	for path, want := range map[string]string{"/upstream": "ui/#/models"} {
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusFound {
@@ -635,6 +635,63 @@ func TestServer_Redirects(t *testing.T) {
 			t.Errorf("%s: Location = %q, want %q", path, got, want)
 		}
 	}
+}
+
+func TestServer_Portal(t *testing.T) {
+	t.Run("serves portal html at root", func(t *testing.T) {
+		s := newTestServer(newStubRouter(nil, ""), newStubRouter(nil, ""))
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+			t.Errorf("Content-Type = %q, want text/html", ct)
+		}
+		body := w.Body.String()
+		for _, want := range []string{"./ui/", "./upstream/image-gateway/", "./comfyui/", "./upstream/mineru/", "./api/events"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("portal body missing %q", want)
+			}
+		}
+	})
+
+	t.Run("redirects /studio to image-gateway studio", func(t *testing.T) {
+		s := newTestServer(newStubRouter(nil, ""), newStubRouter(nil, ""))
+		for path, want := range map[string]string{
+			"/studio":  "upstream/image-gateway/",
+			"/studio/": "../upstream/image-gateway/",
+		} {
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusFound {
+				t.Fatalf("%s: status = %d, want 302", path, w.Code)
+			}
+			if got := w.Header().Get("Location"); got != want {
+				t.Errorf("%s: Location = %q, want %q", path, got, want)
+			}
+		}
+	})
+
+	t.Run("respects api key auth", func(t *testing.T) {
+		cfg := config.Config{RequiredAPIKeys: []string{"secret-key"}}
+		s := newTestServerWithConfig(cfg, newStubRouter(nil, ""), newStubRouter(nil, ""))
+
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated status = %d, want 401", w.Code)
+		}
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("Authorization", "Bearer secret-key")
+		w2 := httptest.NewRecorder()
+		s.ServeHTTP(w2, req)
+		if w2.Code != http.StatusOK {
+			t.Fatalf("authenticated status = %d, want 200", w2.Code)
+		}
+	})
 }
 
 func TestServer_HandleListModels_Capabilities(t *testing.T) {

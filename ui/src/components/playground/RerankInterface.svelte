@@ -20,17 +20,17 @@
   const loadingStore = iface.busy;
   const error = iface.error;
 
-  const defaultQuery = "How do LLM's work?";
+  const defaultQuery = "大语言模型是如何工作的？";
   const defaultDocs = [
-    "Large language models (LLMs) use transformer architectures to predict the next token in a sequence based on massive amounts of text data.",
-    "LLMs are trained on diverse internet text, learning statistical patterns of language that allow them to generate coherent responses.",
-    "During training, LLMs minimize a loss function that measures the difference between predicted and actual tokens across billions of examples.",
-    "Attention mechanisms in transformers enable LLMs to weigh the importance of different words when generating output.",
-    "Fine\u2011tuning allows a pre\u2011trained LLM to adapt to a specific downstream task with a smaller dataset.",
-    "Neural networks consist of layers of interconnected neurons that adjust their weights during back\u2011propagation.",
-    "The history of the Roman Empire spanned over a thousand years.",
-    "Soccer is the most popular sport in many countries around the world.",
-    "Quantum computing uses qubits to perform calculations that are intractable for classical computers.",
+    "大语言模型（LLM）使用 Transformer 架构，基于海量文本数据预测序列中的下一个 Token。",
+    "大语言模型在多样化的互联网语料上进行训练，学习语言的统计规律，从而生成连贯自然的回复。",
+    "在训练过程中，大语言模型通过最小化损失函数来缩小预测 Token 与真实 Token 之间的差异。",
+    "Transformer 中的注意力机制使模型在生成输出时能够动态权衡不同词语的重要性。",
+    "微调（Fine-tuning）可以让预训练大语言模型使用较小的数据集快速适配特定的下游任务。",
+    "神经网络由多层相互连接的神经元构成，在反向传播过程中不断调整权重参数。",
+    "罗马帝国的历史延续了一千多年。",
+    "足球是世界上许多国家最受欢迎的体育运动。",
+    "量子计算利用量子比特来执行传统计算机难以处理的复杂运算。",
   ];
 
   let query = $state(defaultQuery);
@@ -107,11 +107,11 @@
     try {
       const parsed = JSON.parse(jsonText) as unknown;
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        throw new Error("Expected a JSON object");
+        throw new Error("请输入合法的 JSON 对象");
       }
       const obj = parsed as Record<string, unknown>;
-      if (typeof obj.query !== "string") throw new Error('"query" must be a string');
-      if (!Array.isArray(obj.documents)) throw new Error('"documents" must be an array');
+      if (typeof obj.query !== "string") throw new Error('"query" 字段必须是字符串');
+      if (!Array.isArray(obj.documents)) throw new Error('"documents" 字段必须是数组');
       query = obj.query;
       const newRows: RerankRow[] = (obj.documents as unknown[]).map((d) => ({
         doc: typeof d === "string" ? d : String(d),
@@ -124,7 +124,7 @@
       jsonError = null;
       editorMode = "table";
     } catch (err) {
-      jsonError = err instanceof Error ? err.message : "Invalid JSON";
+      jsonError = err instanceof Error ? err.message : "JSON 格式无效";
     }
   }
 
@@ -156,7 +156,7 @@
         query = submitQuery;
         editorMode = "table";
       } catch {
-        $error = "Invalid JSON — fix before submitting";
+        $error = "JSON 格式无效，请修正后再提交";
         return;
       }
       nonEmptyEntries = rows

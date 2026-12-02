@@ -31,8 +31,10 @@
   import { hoverTime } from "../components/perf/hover";
   import SegmentedControl from "../components/SegmentedControl.svelte";
   import * as Card from "$lib/components/ui/card/index.js";
+  import * as Select from "$lib/components/ui/select/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
-  import { Play, PowerOff } from "@lucide/svelte";
+  import { environmentKindLabel, modelStateBadgeClass, modelStateLabel, opsEventTypeLabel, osFamilyLabel } from "../lib/localize";
+  import { Gauge, Play, PowerOff } from "@lucide/svelte";
 
   const WINDOWS = [
     { label: "5分钟", ms: 5 * 60_000 },
@@ -368,34 +370,68 @@
   const C2 = "var(--perf-2)";
   const C3 = "var(--perf-3)";
   const one = (points: Points, fill = true): ChartSeries[] => [{ points, color: C1, fill }];
+
+  const HISTORY_METRIC_LABELS: Record<string, string> = {
+    "gpu.util": "GPU 利用率 (%)",
+    "gpu.temp": "GPU 温度 (°C)",
+    "gpu.mem.used": "GPU 显存 (字节)",
+    "cpu.util": "CPU 利用率 (%)",
+    "mem.used": "物理内存已用 (字节)",
+    "mem.commit.used": "Windows 提交内存",
+    "system.temp": "系统温度 (°C)",
+  };
+  const HISTORY_HOURS_LABELS: Record<string, string> = {
+    "1": "1 小时 (原始)",
+    "6": "6 小时 (1分钟)",
+    "24": "24 小时 (1分钟)",
+    "168": "7 天 (1小时)",
+  };
+  const HISTORY_OS_LABELS: Record<string, string> = {
+    "": "全部系统",
+    windows: "Windows",
+    linux: "Linux",
+    darwin: "macOS",
+  };
 </script>
 
-<div class="perf-root space-y-4 pb-8">
+<div class="perf-root mx-auto w-full max-w-[1600px] space-y-5 pb-8">
   <!-- header -->
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex items-baseline gap-3">
-      <h2 class="text-xl font-semibold text-foreground">性能监控</h2>
-      {#if $hoverTime !== null}
-        <span class="text-sm tabular-nums text-muted-foreground">
-          {timeFmt.format($hoverTime)} · {ago($hoverTime)}
+  <Card.Root class="gap-0 py-0">
+    <Card.Header class="flex flex-row flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+      <div class="flex items-center gap-3">
+        <span class="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/20">
+          <Gauge class="size-4.5" />
         </span>
-      {/if}
-    </div>
-    <div class="flex items-center gap-2">
-      <SegmentedControl items={WINDOWS} selected={$selectedWindow} onSelect={(i) => ($selectedWindow = i)} />
-      <Button variant="outline" size="sm" onclick={togglePause} title={paused ? "恢复实时刷新" : "暂停实时刷新"}>
-        {#if paused}
-          <Play /> 已暂停
-        {:else}
-          <span class="relative mr-0.5 flex size-2">
-            <span class="absolute inline-flex size-full animate-ping rounded-full bg-[var(--perf-1)] opacity-60"></span>
-            <span class="relative inline-flex size-2 rounded-full bg-[var(--perf-1)]"></span>
-          </span>
-          实时
-        {/if}
-      </Button>
-    </div>
-  </div>
+        <div>
+          <div class="flex items-baseline gap-2.5">
+            <h2 class="text-base font-semibold text-foreground">性能监控</h2>
+            {#if $hoverTime !== null}
+              <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs tabular-nums">
+                {timeFmt.format($hoverTime)} · {ago($hoverTime)}
+              </span>
+            {/if}
+          </div>
+          <p class="text-muted-foreground mt-0.5 text-xs">
+            实时采集 GPU、CPU、内存、网络与进程运行指标（悬停图表可同步查看任意时刻读数）。
+          </p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <SegmentedControl items={WINDOWS} selected={$selectedWindow} onSelect={(i) => ($selectedWindow = i)} />
+        <Button variant="outline" size="sm" onclick={togglePause} title={paused ? "恢复实时刷新" : "暂停实时刷新"}>
+          {#if paused}
+            <Play /> 已暂停
+          {:else}
+            <span class="relative mr-0.5 flex size-2">
+              <span class="absolute inline-flex size-full animate-ping rounded-full bg-[var(--perf-1)] opacity-60"></span>
+              <span class="relative inline-flex size-2 rounded-full bg-[var(--perf-1)]"></span>
+            </span>
+            实时
+          {/if}
+        </Button>
+      </div>
+    </Card.Header>
+  </Card.Root>
 
   {#if !loaded}
     <Card.Root class="p-6 text-sm text-muted-foreground">加载中…</Card.Root>
@@ -746,9 +782,9 @@
         {#if envInfo}
           <Card.Root class="gap-3 p-4">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <span class="text-sm font-medium">宿主环境与进程监控</span>
+              <span class="text-sm font-semibold">宿主环境与进程监控</span>
               <span class="text-xs text-muted-foreground">
-                {envInfo.os} ({envInfo.arch}) · {envInfo.environment}{envInfo.environment_name ? ` (${envInfo.environment_name})` : ""}
+                {osFamilyLabel(envInfo.os)} ({envInfo.arch}) · {environmentKindLabel(envInfo.environment)}{envInfo.environment_name ? ` (${envInfo.environment_name})` : ""}
                 {#if envInfo.host.temp_celsius !== undefined}
                   · 温度 {envInfo.host.temp_celsius.toFixed(1)}°C
                 {/if}
@@ -759,19 +795,27 @@
             </div>
 
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <div class="rounded-md border bg-muted/20 p-3 text-xs">
-                <div class="text-muted-foreground">llama-swap (PID {envInfo.server.pid})</div>
-                <div class="mt-1 font-semibold tabular-nums">
-                  RSS {envInfo.server.process_rss_bytes ? formatBytes(envInfo.server.process_rss_bytes) : formatBytes(envInfo.server.go_alloc_bytes)}
+              <div class="rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-foreground">llama-swap 主服务</span>
+                  <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 font-mono text-[11px]">PID {envInfo.server.pid}</span>
+                </div>
+                <div class="text-muted-foreground mt-1.5 font-semibold tabular-nums">
+                  常驻内存 {envInfo.server.process_rss_bytes ? formatBytes(envInfo.server.process_rss_bytes) : formatBytes(envInfo.server.go_alloc_bytes)}
                   · CPU {(envInfo.server.process_cpu_percent ?? 0).toFixed(1)}%
                   · {envInfo.server.inflight_count} 个进行中请求
                 </div>
               </div>
               {#each envInfo.models as mp (mp.model)}
-                <div class="rounded-md border bg-muted/20 p-3 text-xs">
-                  <div class="font-medium">{mp.model} ({mp.state})</div>
-                  <div class="text-muted-foreground mt-1 tabular-nums">
-                    PID {mp.pid || "-"} · RSS {mp.rss_bytes ? formatBytes(mp.rss_bytes) : "-"} · CPU {(mp.cpu_percent ?? 0).toFixed(1)}% · {mp.inflight} 个进行中
+                <div class="rounded-xl border border-border/70 bg-muted/25 p-3 text-xs">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="truncate font-medium text-foreground">{mp.model}</span>
+                    <span class={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium ${modelStateBadgeClass(mp.state)}`}>
+                      {modelStateLabel(mp.state)}
+                    </span>
+                  </div>
+                  <div class="text-muted-foreground mt-1.5 tabular-nums">
+                    PID {mp.pid || "-"} · 内存 {mp.rss_bytes ? formatBytes(mp.rss_bytes) : "-"} · CPU {(mp.cpu_percent ?? 0).toFixed(1)}% · {mp.inflight} 个进行中
                   </div>
                 </div>
               {/each}
@@ -836,41 +880,66 @@
 
         <Card.Root class="gap-3 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-sm font-medium">持久化历史与跨系统对比</span>
+            <span class="text-sm font-semibold">持久化历史与跨系统对比</span>
             <div class="flex flex-wrap items-center gap-2 text-xs">
-              <select
-                class="bg-background rounded border px-2 py-1"
-                bind:value={historyMetric}
-                onchange={() => void loadLongTermData()}
+              <Select.Root
+                type="single"
+                value={historyMetric}
+                onValueChange={(v) => {
+                  if (v) {
+                    historyMetric = v;
+                    void loadLongTermData();
+                  }
+                }}
               >
-                <option value="gpu.util">GPU 利用率 (%)</option>
-                <option value="gpu.temp">GPU 温度 (°C)</option>
-                <option value="gpu.mem.used">GPU 显存 (字节)</option>
-                <option value="cpu.util">CPU 利用率 (%)</option>
-                <option value="mem.used">物理内存已用 (字节)</option>
-                <option value="mem.commit.used">Windows 提交内存</option>
-                <option value="system.temp">系统温度 (°C)</option>
-              </select>
-              <select
-                class="bg-background rounded border px-2 py-1"
-                bind:value={historyHours}
-                onchange={() => void loadLongTermData()}
+                <Select.Trigger size="sm" class="h-8 w-44 text-xs">
+                  {HISTORY_METRIC_LABELS[historyMetric] ?? historyMetric}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each Object.entries(HISTORY_METRIC_LABELS) as [val, lbl] (val)}
+                    <Select.Item value={val}>{lbl}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+
+              <Select.Root
+                type="single"
+                value={String(historyHours)}
+                onValueChange={(v) => {
+                  if (v) {
+                    historyHours = Number(v);
+                    void loadLongTermData();
+                  }
+                }}
               >
-                <option value={1}>1 小时 (原始)</option>
-                <option value={6}>6 小时 (1分钟)</option>
-                <option value={24}>24 小时 (1分钟)</option>
-                <option value={168}>7 天 (1小时)</option>
-              </select>
-              <select
-                class="bg-background rounded border px-2 py-1"
-                bind:value={historyOS}
-                onchange={() => void loadLongTermData()}
+                <Select.Trigger size="sm" class="h-8 w-36 text-xs">
+                  {HISTORY_HOURS_LABELS[String(historyHours)] ?? `${historyHours} 小时`}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each Object.entries(HISTORY_HOURS_LABELS) as [val, lbl] (val)}
+                    <Select.Item value={val}>{lbl}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+
+              <Select.Root
+                type="single"
+                value={historyOS || "__all__"}
+                onValueChange={(v) => {
+                  historyOS = v === "__all__" ? "" : (v ?? "");
+                  void loadLongTermData();
+                }}
               >
-                <option value="">全部系统</option>
-                <option value="windows">Windows</option>
-                <option value="linux">Linux</option>
-                <option value="darwin">macOS</option>
-              </select>
+                <Select.Trigger size="sm" class="h-8 w-28 text-xs">
+                  {HISTORY_OS_LABELS[historyOS] ?? historyOS}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="__all__">全部系统</Select.Item>
+                  <Select.Item value="windows">Windows</Select.Item>
+                  <Select.Item value="linux">Linux</Select.Item>
+                  <Select.Item value="darwin">macOS</Select.Item>
+                </Select.Content>
+              </Select.Root>
             </div>
           </div>
 
@@ -934,11 +1003,11 @@
           {#if opsEvents.length === 0}
             <p class="text-muted-foreground text-xs">暂无运维事件记录。</p>
           {:else}
-            <div class="max-h-56 divide-y overflow-y-auto rounded-md border text-xs">
+            <div class="max-h-56 divide-y overflow-y-auto rounded-xl border border-border/70 text-xs">
               {#each opsEvents as ev (ev.id || `${ev.timestamp}-${ev.event_type}-${ev.model}`)}
-                <div class="flex flex-wrap items-baseline gap-2 px-2.5 py-1.5">
+                <div class="flex flex-wrap items-baseline gap-2 px-3 py-2">
                   <span class="text-muted-foreground font-mono tabular-nums">{new Date(ev.timestamp).toLocaleTimeString()}</span>
-                  <span class="rounded bg-muted px-1 py-0.5 text-[0.65rem] font-semibold uppercase">{ev.event_type}</span>
+                  <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px] font-medium">{opsEventTypeLabel(ev.event_type)}</span>
                   {#if ev.model}
                     <span class="font-medium">{ev.model}</span>
                   {/if}

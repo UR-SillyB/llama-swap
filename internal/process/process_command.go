@@ -717,14 +717,15 @@ func (p *ProcessCommand) doStart(startCtx context.Context, healthCheckTimeout ti
 		reverseProxy.ServeHTTP(rr, req)
 		resp := rr.Result()
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
+		body := rr.Body.Bytes()
+		if resp.StatusCode == http.StatusOK && !healthStillLoading(body) {
 			p.proxyLogger.Infof("<%s> Health check passed on %s%s", p.id, activeProxyStr, checkEndpoint)
 			break
 		} else if startCtx.Err() != nil {
 			return abort(ErrStartAborted)
 		}
 
-		if lp, ok := parseLoadingProgress(rr.Body.Bytes()); ok {
+		if lp, ok := parseLoadingProgress(body); ok {
 			if lp.Progress != nil && (lastProgress == nil || *lp.Progress != *lastProgress) {
 				lastProgress = lp.Progress
 				deadline = time.Now().Add(healthCheckTimeout)

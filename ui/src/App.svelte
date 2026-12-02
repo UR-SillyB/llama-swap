@@ -4,6 +4,7 @@
   import Router, { replace } from "svelte-spa-router";
   import { wrap } from "svelte-spa-router/wrap";
   import AppSidebar from "./components/AppSidebar.svelte";
+  import ConnectionStatus from "./components/ConnectionStatus.svelte";
   import RouteLoadingImpl from "./components/RouteLoading.svelte";
   import AlwaysMountedStub from "./routes/AlwaysMountedStub.svelte";
   import * as Sidebar from "$lib/components/ui/sidebar/index.js";
@@ -55,13 +56,13 @@
   const routeTitles: Record<string, string> = {
     "/": "请求活动",
     "/playground": "在线测试",
-    "/help": "帮助",
-    "/models": "模型",
+    "/help": "文档助手",
+    "/models": "模型管理",
     "/activity": "请求活动",
-    "/logs": "日志",
-    "/settings": "设置",
+    "/logs": "运行日志",
+    "/settings": "系统设置",
     "/performance": "性能监控",
-    "/hardware": "硬件信息",
+    "/hardware": "硬件体检",
     "/tailcat": "Tailcat 组网",
   };
 
@@ -206,10 +207,10 @@
     <AppSidebar />
     <Sidebar.Inset class="h-[calc(100vh-var(--banner-h))] min-w-0 overflow-hidden">
       <header
-        class="bg-background sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b px-4"
+        class="bg-card/85 backdrop-blur-md sticky top-0 z-10 flex h-13 shrink-0 items-center gap-2.5 border-b border-border/80 px-4"
       >
         <Sidebar.Trigger class="-ml-1" />
-        <Separator orientation="vertical" class="mr-2 !h-4" />
+        <Separator orientation="vertical" class="mr-1 !h-4" />
         {#if $currentRoute === "/playground"}
           <!-- Phones hide the Playground's tab strip so the full height goes to
                the tab itself, so the header title doubles as the tab picker
@@ -233,52 +234,54 @@
               {/each}
             </DropdownMenu.Content>
           </DropdownMenu.Root>
-          <h2 class="hidden truncate pb-0 text-sm font-semibold sm:block">{sectionTitle}</h2>
+          <h2 class="hidden truncate text-sm font-semibold sm:block">{sectionTitle}</h2>
         {:else}
-          <h2 class="truncate pb-0 text-sm font-semibold">{sectionTitle}</h2>
+          <h2 class="truncate text-sm font-semibold">{sectionTitle}</h2>
           {#if $currentRoute === "/performance"}
             <a
               href="https://github.com/mostlygeek/llama-swap/discussions/771"
               target="_blank"
               rel="noopener noreferrer"
               title="性能监控为实验性功能，欢迎在 GitHub 讨论 #771 反馈。"
-              class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
+              class="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-400"
             >
               <FlaskConical class="size-3.5" aria-label="实验性功能" />
-              <!-- icon only on the narrowest screens, so the profile selector fits -->
               <span class="hidden min-[400px]:inline"
-                >实验性<span class="hidden sm:inline">，欢迎反馈建议</span></span
+                >实验性<span class="hidden sm:inline"> · 欢迎反馈</span></span
               >
             </a>
           {/if}
         {/if}
-        {#if $profiles.length > 0}
-          <div class="ml-auto flex items-center gap-2">
-            <span class="text-muted-foreground hidden text-xs sm:inline">配置方案</span>
-            <Select.Root
-              type="single"
-              value={$activeProfile ?? noProfileValue}
-              onValueChange={(value) => value && void handleProfileChange(value)}
-            >
-              <Select.Trigger
-                class="w-40"
-                aria-label="当前配置方案"
-                disabled={$pendingProfileSwitch !== undefined}
+        <div class="ml-auto flex items-center gap-2.5">
+          {#if $profiles.length > 0}
+            <div class="flex items-center gap-2">
+              <span class="text-muted-foreground hidden text-xs sm:inline">配置方案</span>
+              <Select.Root
+                type="single"
+                value={$activeProfile ?? noProfileValue}
+                onValueChange={(value) => value && void handleProfileChange(value)}
               >
-                {$activeProfile ?? "无"}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value={noProfileValue}>无</Select.Item>
-                {#each $profiles as profile (profile.id)}
-                  <Select.Item value={profile.id}>{profile.id}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-        {/if}
+                <Select.Trigger
+                  class="h-8 w-40 bg-background/70 text-xs"
+                  aria-label="当前配置方案"
+                  disabled={$pendingProfileSwitch !== undefined}
+                >
+                  {$activeProfile ?? "无"}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value={noProfileValue}>无</Select.Item>
+                  {#each $profiles as profile (profile.id)}
+                    <Select.Item value={profile.id}>{profile.id}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
+          <ConnectionStatus showLabel={true} />
+        </div>
       </header>
 
-      <main class="min-h-0 flex-1 overflow-auto p-2 sm:p-4">
+      <main class="min-h-0 flex-1 overflow-auto p-3 sm:p-5">
         <div class="h-full" class:hidden={$currentRoute !== "/playground"}>
           {#if PlaygroundComponent}
             <PlaygroundComponent />

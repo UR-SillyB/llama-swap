@@ -179,7 +179,7 @@
     const model = $selectedModelStore;
     if (!model || ws) return;
     status = "connecting";
-    statusDetail = "connecting, the model may need to load first...";
+    statusDetail = "正在连接，模型可能需要先完成加载…";
     const url = realtimeUrl(apiUrl("/v1/realtime"), model, window.location);
     const socket = new WebSocket(url);
     ws = socket;
@@ -196,7 +196,7 @@
     };
     socket.onerror = () => {
       if (ws !== socket) return;
-      statusDetail = "websocket error";
+      statusDetail = "WebSocket 连接发生错误";
     };
     socket.onclose = (e) => {
       if (ws !== socket) return;
@@ -204,7 +204,7 @@
       teardown();
       if (!wasConnected || e.code !== 1000) {
         status = "error";
-        statusDetail = e.reason || `connection closed (code ${e.code})`;
+        statusDetail = e.reason || `连接已关闭 (状态码 ${e.code})`;
       }
     };
   }
@@ -471,8 +471,8 @@
     if (!navigator.mediaDevices?.getUserMedia) {
       addError(
         window.isSecureContext
-          ? "microphone unavailable: this browser does not support getUserMedia"
-          : `microphone unavailable: browsers only allow the microphone on https or localhost, not ${window.location.origin}`
+          ? "麦克风不可用：当前浏览器不支持 getUserMedia"
+          : `麦克风不可用：浏览器仅允许在 HTTPS 或 localhost 环境下访问麦克风（当前为 ${window.location.origin}）`
       );
       return;
     }
@@ -481,7 +481,7 @@
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
     } catch (err) {
-      addError(`microphone unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      addError(`麦克风不可用：${err instanceof Error ? err.message : String(err)}`);
       return;
     }
     micCtx = new AudioContext();
@@ -495,7 +495,7 @@
     } catch (err) {
       // Release the mic rather than leave it recording with nothing reading it.
       stopMic();
-      addError(`microphone unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      addError(`麦克风不可用：${err instanceof Error ? err.message : String(err)}`);
       return;
     } finally {
       URL.revokeObjectURL(url);

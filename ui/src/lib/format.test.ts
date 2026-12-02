@@ -35,7 +35,7 @@ describe("formatSpeed", () => {
   });
 
   it("reports negative values as unknown", () => {
-    expect(formatSpeed(-1)).toBe("unknown");
+    expect(formatSpeed(-1)).toBe("未知");
   });
 });
 
@@ -46,7 +46,7 @@ describe("formatTokenCount", () => {
   });
 
   it("reports negative values as unknown", () => {
-    expect(formatTokenCount(-1)).toBe("unknown");
+    expect(formatTokenCount(-1)).toBe("未知");
   });
 });
 
@@ -71,7 +71,7 @@ describe("formatCapacity", () => {
   });
 
   it("handles unavailable capacities", () => {
-    expect(formatCapacity(0)).toBe("Not detected");
+    expect(formatCapacity(0)).toBe("未检测到");
   });
 });
 
@@ -85,10 +85,10 @@ describe("formatRelativeTime", () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
 
-    expect(formatRelativeTime("2026-06-28T11:59:58Z")).toBe("now");
-    expect(formatRelativeTime("2026-06-28T11:59:30Z")).toBe("30s ago");
-    expect(formatRelativeTime("2026-06-28T11:55:00Z")).toBe("5m ago");
-    expect(formatRelativeTime("2026-06-28T09:00:00Z")).toBe("3h ago");
+    expect(formatRelativeTime("2026-06-28T11:59:58Z")).toBe("刚刚");
+    expect(formatRelativeTime("2026-06-28T11:59:30Z")).toBe("30秒前");
+    expect(formatRelativeTime("2026-06-28T11:55:00Z")).toBe("5分钟前");
+    expect(formatRelativeTime("2026-06-28T09:00:00Z")).toBe("3小时前");
     const olderThanOneDay = new Date(2026, 5, 25, 12, 34, 56);
     expect(formatRelativeTime(olderThanOneDay.toISOString())).toBe("2026-06-25 12:34:56");
   });
@@ -110,17 +110,17 @@ describe("formatAbsoluteTime", () => {
 
 describe("formatUptime", () => {
   it("shows seconds under a minute", () => {
-    expect(formatUptime(0)).toBe("0s");
-    expect(formatUptime(42_900)).toBe("42s");
+    expect(formatUptime(0)).toBe("0秒");
+    expect(formatUptime(42_900)).toBe("42秒");
   });
 
   it("shows the two largest units", () => {
-    expect(formatUptime((5 * 60 + 12) * 1000)).toBe("5m 12s");
-    expect(formatUptime((2 * 3600 + 5 * 60 + 30) * 1000)).toBe("2h 5m");
-    expect(formatUptime((3 * 86400 + 4 * 3600 + 59 * 60) * 1000)).toBe("3d 4h");
+    expect(formatUptime((5 * 60 + 12) * 1000)).toBe("5分 12秒");
+    expect(formatUptime((2 * 3600 + 5 * 60 + 30) * 1000)).toBe("2小时 5分");
+    expect(formatUptime((3 * 86400 + 4 * 3600 + 59 * 60) * 1000)).toBe("3天 4小时");
   });
 
   it("clamps negative durations from clock skew to 0s", () => {
-    expect(formatUptime(-5000)).toBe("0s");
+    expect(formatUptime(-5000)).toBe("0秒");
   });
 });

@@ -33,7 +33,7 @@ describe("appendImageFiles", () => {
     const readImage = vi.fn();
     const replaceImages = vi.fn();
 
-    await expect(appendImageFiles([svg], () => [], replaceImages, readImage)).resolves.toMatch(/Invalid file type/);
+    await expect(appendImageFiles([svg], () => [], replaceImages, readImage)).resolves.toMatch(/不支持的文件格式/);
     expect(readImage).not.toHaveBeenCalled();
     expect(replaceImages).not.toHaveBeenCalled();
   });
@@ -43,7 +43,7 @@ describe("appendImageFiles", () => {
     const readImage = vi.fn();
     const replaceImages = vi.fn();
 
-    await expect(appendImageFiles([large], () => [], replaceImages, readImage)).resolves.toMatch(/Maximum size: 20MB/);
+    await expect(appendImageFiles([large], () => [], replaceImages, readImage)).resolves.toMatch(/最大支持 20MB/);
     expect(readImage).not.toHaveBeenCalled();
     expect(replaceImages).not.toHaveBeenCalled();
   });
@@ -63,7 +63,7 @@ describe("appendImageFiles", () => {
 
     await expect(second).resolves.toBeNull();
     slow.resolve("slow.png");
-    await expect(first).resolves.toMatch(/Maximum 5 images/);
+    await expect(first).resolves.toMatch(/最多只能附加 5 张图片/);
     expect(images).toEqual(["existing-1", "existing-2", "existing-3", "fast-1.png", "fast-2.png"]);
   });
 });

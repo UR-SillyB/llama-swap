@@ -94,7 +94,7 @@
   });
 </script>
 
-<div class="space-y-4 p-2">
+<div class="mx-auto w-full max-w-[1600px] space-y-4 pb-6">
   <Card.Root>
     <Card.Content>
       {#if $tailcatStatus.enabled && $tailcatStatus.address}

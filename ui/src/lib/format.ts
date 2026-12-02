@@ -16,17 +16,17 @@ export function formatDuration(ms: number, opts: FormatDurationOptions = {}): st
   return `${(ms / 1000).toFixed(precision)}s`;
 }
 
-/** Format a tokens-per-second value; negative values are reported as "unknown". */
+/** Format a tokens-per-second value; negative values are reported as "未知". */
 export function formatSpeed(speed: number): string {
-  return speed < 0 ? "unknown" : speed.toFixed(2) + " t/s";
+  return speed < 0 ? "未知" : speed.toFixed(2) + " t/s";
 }
 
 /**
  * Format a token count; the server reports -1 for counts it never received,
- * those are rendered as "unknown" instead of a negative number.
+ * those are rendered as "未知" instead of a negative number.
  */
 export function formatTokenCount(count: number): string {
-  return count < 0 ? "unknown" : count.toLocaleString();
+  return count < 0 ? "未知" : count.toLocaleString();
 }
 
 /** Format a byte count as B / KB / MB. */
@@ -38,7 +38,7 @@ export function formatFileSize(bytes: number): string {
 
 /** Format a hardware capacity using binary units through TiB. */
 export function formatCapacity(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "Not detected";
+  if (!Number.isFinite(bytes) || bytes <= 0) return "未检测到";
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let value = bytes;
   let unit = 0;
@@ -69,26 +69,25 @@ export function formatRelativeTime(timestamp: string): string {
   const now = new Date();
   const date = new Date(timestamp);
   const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
-  if (diffInSeconds < 5) return "now";
-  if (diffInSeconds < 60) return `${diffInSeconds}s ago`;
+  if (diffInSeconds < 5) return "刚刚";
+  if (diffInSeconds < 60) return `${diffInSeconds}秒前`;
   const diffInMinutes = Math.floor(diffInSeconds / 60);
-  if (diffInMinutes < 60) return `${diffInMinutes}m ago`;
+  if (diffInMinutes < 60) return `${diffInMinutes}分钟前`;
   const diffInHours = Math.floor(diffInMinutes / 60);
-  if (diffInHours < 24) return `${diffInHours}h ago`;
+  if (diffInHours < 24) return `${diffInHours}小时前`;
   return formatAbsoluteTime(timestamp);
 }
 
 /**
- * Format an elapsed duration in ms as a compact uptime using the same unit
- * suffixes as formatRelativeTime, showing the two largest units:
- * "42s", "5m 12s", "2h 5m", "3d 4h".
+ * Format an elapsed duration in ms as a compact uptime showing the two largest units:
+ * "42秒", "5分 12秒", "2小时 5分", "3天 4小时".
  */
 export function formatUptime(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  if (totalSeconds < 60) return `${totalSeconds}s`;
+  if (totalSeconds < 60) return `${totalSeconds}秒`;
   const totalMinutes = Math.floor(totalSeconds / 60);
-  if (totalMinutes < 60) return `${totalMinutes}m ${totalSeconds % 60}s`;
+  if (totalMinutes < 60) return `${totalMinutes}分 ${totalSeconds % 60}秒`;
   const totalHours = Math.floor(totalMinutes / 60);
-  if (totalHours < 24) return `${totalHours}h ${totalMinutes % 60}m`;
-  return `${Math.floor(totalHours / 24)}d ${totalHours % 24}h`;
+  if (totalHours < 24) return `${totalHours}小时 ${totalMinutes % 60}分`;
+  return `${Math.floor(totalHours / 24)}天 ${totalHours % 24}小时`;
 }

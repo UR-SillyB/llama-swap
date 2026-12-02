@@ -36,7 +36,7 @@ export function createPlaygroundInterface(
       await task(abort.signal);
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
-        error.set(err instanceof Error ? err.message : "An error occurred");
+        error.set(err instanceof Error ? err.message : "发生未知错误");
       }
     } finally {
       busy.set(false);

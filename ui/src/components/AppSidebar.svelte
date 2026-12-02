@@ -26,14 +26,14 @@
     if (e.key === "Enter" && !isComposingKey(e)) {
       e.preventDefault();
       const target = e.currentTarget as HTMLElement;
-      handleTitleChange(target.textContent || "(set title)");
+      handleTitleChange(target.textContent || "llama-swap");
       target.blur();
     }
   }
 
   function handleBlur(e: FocusEvent): void {
     const target = e.currentTarget as HTMLElement;
-    handleTitleChange(target.textContent || "(set title)");
+    handleTitleChange(target.textContent || "llama-swap");
   }
 
   function isActive(path: string, current: string): boolean {
@@ -242,24 +242,30 @@
 
 <!-- Sits below the inference-paused banner; see --banner-h in App.svelte. -->
 <Sidebar.Root collapsible="icon" class="top-[var(--banner-h,0px)] h-[calc(100svh-var(--banner-h,0px))]">
-  <Sidebar.Header>
-    <div class="flex items-center gap-2 px-2 py-1.5">
-      <div class="flex shrink-0 items-center justify-center">
+  <Sidebar.Header class="border-b border-sidebar-border/60 px-2 py-2.5">
+    <div class="flex items-center gap-2.5 px-1">
+      <div class="bg-primary/12 text-primary flex size-7 shrink-0 items-center justify-center rounded-lg border border-primary/20">
         <ConnectionStatus />
       </div>
-      <h1
-        contenteditable="true"
-        class="truncate pb-0 text-base font-semibold outline-none rounded-md px-1 hover:bg-sidebar-accent group-data-[collapsible=icon]:hidden"
-        onblur={handleBlur}
-        onkeydown={handleKeyDown}
-      >
-        {$appTitle}
-      </h1>
+      <div class="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
+        <h1
+          contenteditable="true"
+          title="点击可自定义面板标题"
+          class="truncate rounded-md px-1 py-0.5 text-sm font-bold tracking-tight outline-none transition-colors hover:bg-sidebar-accent"
+          onblur={handleBlur}
+          onkeydown={handleKeyDown}
+        >
+          {$appTitle}
+        </h1>
+      </div>
     </div>
   </Sidebar.Header>
 
   <Sidebar.Content>
     <Sidebar.Group>
+      <Sidebar.GroupLabel class="text-[11px] font-medium text-sidebar-foreground/45">
+        运行与调度
+      </Sidebar.GroupLabel>
       <Sidebar.GroupContent>
         <Sidebar.Menu class="gap-1">
           <Sidebar.MenuItem>
@@ -272,19 +278,6 @@
               {/snippet}
             </Sidebar.MenuButton>
           </Sidebar.MenuItem>
-
-          {#if $tailcatStatus.enabled}
-            <Sidebar.MenuItem>
-              <Sidebar.MenuButton isActive={isActive("/tailcat", $currentRoute)} tooltipContent="Tailcat 组网">
-                {#snippet child({ props })}
-                  <a href="/tailcat" use:link {...props}>
-                    <Cat />
-                    <span>Tailcat 组网</span>
-                  </a>
-                {/snippet}
-              </Sidebar.MenuButton>
-            </Sidebar.MenuItem>
-          {/if}
 
           <Sidebar.MenuItem>
             <Sidebar.MenuButton isActive={isActive("/playground", $currentRoute)} tooltipContent="在线测试">
@@ -305,12 +298,12 @@
             >
               <Sidebar.MenuButton
                 isActive={$currentRoute.startsWith("/models") && !peerModelRoute}
-                tooltipContent="模型"
+                tooltipContent="模型管理"
               >
                 {#snippet child({ props })}
                   <a href="/models" use:link {...props}>
                     <Boxes />
-                    <span>模型</span>
+                    <span>模型管理</span>
                     <span
                       class="ml-auto transition-transform duration-200 {$modelsMenuOpen ? 'rotate-90' : ''}"
                       role="button"
@@ -356,12 +349,34 @@
             {@render peersMenuItem()}
           {/if}
 
+          {#if $tailcatStatus.enabled}
+            <Sidebar.MenuItem>
+              <Sidebar.MenuButton isActive={isActive("/tailcat", $currentRoute)} tooltipContent="Tailcat 组网">
+                {#snippet child({ props })}
+                  <a href="/tailcat" use:link {...props}>
+                    <Cat />
+                    <span>Tailcat 组网</span>
+                  </a>
+                {/snippet}
+              </Sidebar.MenuButton>
+            </Sidebar.MenuItem>
+          {/if}
+        </Sidebar.Menu>
+      </Sidebar.GroupContent>
+    </Sidebar.Group>
+
+    <Sidebar.Group>
+      <Sidebar.GroupLabel class="text-[11px] font-medium text-sidebar-foreground/45">
+        运维与诊断
+      </Sidebar.GroupLabel>
+      <Sidebar.GroupContent>
+        <Sidebar.Menu class="gap-1">
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/logs", $currentRoute)} tooltipContent="日志">
+            <Sidebar.MenuButton isActive={isActive("/logs", $currentRoute)} tooltipContent="运行日志">
               {#snippet child({ props })}
                 <a href="/logs" use:link {...props}>
                   <ScrollText />
-                  <span>日志</span>
+                  <span>运行日志</span>
                 </a>
               {/snippet}
             </Sidebar.MenuButton>
@@ -381,11 +396,11 @@
           {/if}
 
           <Sidebar.MenuItem>
-            <Sidebar.MenuButton isActive={isActive("/hardware", $currentRoute)} tooltipContent="硬件信息">
+            <Sidebar.MenuButton isActive={isActive("/hardware", $currentRoute)} tooltipContent="硬件体检">
               {#snippet child({ props })}
                 <a href="/hardware" use:link {...props}>
                   <Cpu />
-                  <span>硬件信息</span>
+                  <span>硬件体检</span>
                 </a>
               {/snippet}
             </Sidebar.MenuButton>

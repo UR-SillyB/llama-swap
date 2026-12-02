@@ -101,7 +101,7 @@
     <thead>
       <tr class="text-right">
         <th class="text-left font-normal"></th>
-        <th class="font-medium" title={DETAIL_TOOLTIP.columnTokens}>Tokens</th>
+        <th class="font-medium" title={DETAIL_TOOLTIP.columnTokens}>Token 数</th>
         <th class="font-medium" title={DETAIL_TOOLTIP.columnTime}>耗时</th>
         <th class="font-medium" title={DETAIL_TOOLTIP.columnSpeed}>速度</th>
         <th class="font-medium" title={DETAIL_TOOLTIP.columnPerToken}>单 Token 耗时</th>

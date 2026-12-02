@@ -447,10 +447,6 @@ func redirectRelative(w http.ResponseWriter, target string, code int) {
 	w.WriteHeader(code)
 }
 
-func handleRootRedirect(w http.ResponseWriter, r *http.Request) {
-	redirectRelative(w, "ui/", http.StatusFound)
-}
-
 // handleUpstreamRedirect sends /upstream to the Models page. The target uses
 // the hash router (ui/#/models) so the document stays mounted at <prefix>/ui/:
 // a path route (ui/models) would leave the UI's prefix detection in

@@ -482,7 +482,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /health", s.handleHealthProbe)
 	mux.HandleFunc("GET /ready", s.handleReadyProbe)
 	mux.HandleFunc("GET /wol-health", s.handleHealthProbe)
-	mux.HandleFunc("GET /{$}", handleRootRedirect)
+	mux.Handle("GET /{$}", chain.New(authMW).ThenFunc(s.handlePortal))
 
 	// Embedded UI. ServeMux's built-in /ui -> /ui/ redirect uses an absolute
 	// Location, which would drop a prefix-stripping reverse proxy's path
@@ -522,6 +522,13 @@ func (s *Server) routes() {
 	)
 	mux.HandleFunc("GET /upstream", handleUpstreamRedirect)
 	mux.Handle("/upstream/{upstreamPath...}", upstreamChain.ThenFunc(s.handleUpstream))
+
+	mux.HandleFunc("GET /studio", func(w http.ResponseWriter, r *http.Request) {
+		redirectRelative(w, "upstream/image-gateway/", http.StatusFound)
+	})
+	mux.HandleFunc("GET /studio/", func(w http.ResponseWriter, r *http.Request) {
+		redirectRelative(w, "../upstream/image-gateway/", http.StatusFound)
+	})
 
 	// ComfyUI compatibility passthrough. This uses the fixed comfyui_auto model,
 	// whose compatibility settings are applied while loading config. A GET to

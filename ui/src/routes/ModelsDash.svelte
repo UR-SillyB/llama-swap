@@ -38,6 +38,7 @@
   import { Tabs, TabsList, TabsTrigger, TabsContent } from "$lib/components/ui/tabs/index.js";
   import { PowerOff, Loader2, ExternalLink, Boxes, Pause, Play, ChevronDown, ChevronRight, SlidersHorizontal, RefreshCw, Pin, PinOff, RotateCcw } from "@lucide/svelte";
   import { modelServerPath, groupModelsByPeer, peerLocalModelID } from "../lib/modelUtils";
+  import { modelStateBadgeClass, modelStateLabel, selectorStrategyLabel } from "../lib/localize";
 
   let unloadingAll = $state(false);
   let togglingPause = $state(false);
@@ -238,7 +239,7 @@
 {#snippet modelRow(model: Model, indented = false)}
   {@const percent = loadingPercent(model)}
   {@const message = loadingMessage(model)}
-  <div class={`hover:bg-muted/50 relative flex items-center gap-3 py-2.5 pr-3 sm:pr-4 ${indented ? "pl-9 sm:pl-10" : "pl-3 sm:pl-4"}`}>
+  <div class={`hover:bg-muted/40 relative flex items-center gap-3 py-3 pr-3 transition-colors sm:pr-4 ${indented ? "pl-9 sm:pl-10" : "pl-4 sm:pl-5"}`}>
     {#if !model.peerID}
       <span class={`size-2.5 shrink-0 rounded-full ${statusDotColor(model)}`}></span>
     {/if}
@@ -250,29 +251,29 @@
       <div class="flex items-center gap-1.5 truncate text-sm font-medium">
         <span class="truncate">{model.name || (indented ? peerLocalModelID(model) : model.id)}</span>
         {#if model.pinned}
-          <Tag class="bg-primary/15 text-primary px-1 text-[0.625rem]">已固定</Tag>
+          <Tag class="bg-primary/15 text-primary px-1.5 text-[11px]">已固定</Tag>
         {/if}
         {#if model.breaker_until}
-          <Tag class="bg-destructive/15 text-destructive px-1 text-[0.625rem]">熔断中</Tag>
+          <Tag class="bg-destructive/15 text-destructive px-1.5 text-[11px]">熔断中</Tag>
         {/if}
       </div>
-      <div class="text-muted-foreground truncate text-xs tabular-nums">
-        {model.id}
+      <div class="text-muted-foreground mt-0.5 truncate text-xs tabular-nums">
+        <span class="font-mono">{model.id}</span>
         {#if model.aliases && model.aliases.length > 0}
           · {model.aliases.join(", ")}
         {/if}
         {#if !model.peerID}
-          {#if model.port} · :{model.port}{/if}
+          {#if model.port} · 端口 {model.port}{/if}
           {#if model.last_tps && model.last_tps > 0} · {model.last_tps.toFixed(1)} t/s{/if}
-          {#if model.cold_loads && model.cold_loads > 0} · 冷启动 {model.cold_loads}次{model.last_load_ms ? ` (${(model.last_load_ms / 1000).toFixed(1)}s)` : ""}{/if}
+          {#if model.cold_loads && model.cold_loads > 0} · 冷启动 {model.cold_loads} 次{model.last_load_ms ? ` (${(model.last_load_ms / 1000).toFixed(1)}s)` : ""}{/if}
           {#if model.ttl && model.ttl > 0 && model.state === "ready" && model.idle_ms !== undefined} · 空闲 {Math.floor(model.idle_ms / 1000)}/{model.ttl}s{/if}
-          {#if model.crashes_10m && model.crashes_10m > 0} · <span class="text-destructive">10分钟内崩溃 {model.crashes_10m} 次</span>{/if}
+          {#if model.crashes_10m && model.crashes_10m > 0} · <span class="text-destructive">10 分钟内崩溃 {model.crashes_10m} 次</span>{/if}
         {/if}
       </div>
       {#if message}
-        <div class="text-muted-foreground truncate text-xs italic" title={message}>{message}</div>
+        <div class="text-muted-foreground mt-0.5 truncate text-xs italic" title={message}>{message}</div>
       {:else if model.start_error}
-        <div class="text-destructive truncate text-xs" title={model.start_error}>{model.start_error}</div>
+        <div class="text-destructive mt-0.5 truncate text-xs" title={model.start_error}>{model.start_error}</div>
       {/if}
     </a>
     {#if $showCapabilityTags}
@@ -280,16 +281,16 @@
       {#if badges.length > 0}
         <div class="hidden min-w-0 flex-wrap items-center gap-1 sm:flex">
           {#each badges as badge (badge.key)}
-            <Tag class={`px-1.5 text-[0.625rem] ${capabilityBadgeClass[badge.key] ?? ""}`}>{badge.label}</Tag>
+            <Tag class={`px-2 text-[11px] ${capabilityBadgeClass[badge.key] ?? ""}`}>{badge.label}</Tag>
           {/each}
         </div>
       {/if}
     {/if}
-    <span class="text-muted-foreground text-xs uppercase tracking-wide">
-      {model.state}{#if percent !== undefined}&nbsp;<span class="tabular-nums">{percent}%</span>{/if}
+    <span class={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${modelStateBadgeClass(model.state)}`}>
+      {modelStateLabel(model.state)}{#if percent !== undefined}&nbsp;{percent}%{/if}
     </span>
     {#if model.unlisted}
-      <Tag class="px-1.5 text-[0.625rem]">未列出</Tag>
+      <Tag class="px-2 text-[11px]">未列出</Tag>
     {/if}
     {#if !model.peerID}
       <Button
@@ -479,7 +480,7 @@
             {#if selector.strategy === "fit" && selector.noEvict}
               <Tag>禁止驱逐</Tag>
             {/if}
-            <Tag class="px-1.5 text-[0.625rem] uppercase">{selector.strategy}</Tag>
+            <Tag class="px-2 text-[11px]">{selectorStrategyLabel(selector.strategy)}</Tag>
           </div>
         {/each}
       </div>
@@ -601,19 +602,28 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<div class="flex min-h-full flex-col gap-3 p-0 sm:gap-4 sm:p-2">
+<div class="mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-4">
   <Card.Root class="shrink-0 gap-0 overflow-hidden py-0">
-    <Card.Header class="shrink-0 gap-2 border-b px-3 py-2.5 sm:px-4 sm:py-3">
-      <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <div class="flex min-w-0 items-center gap-2">
-          <Boxes class="size-5 shrink-0" />
-          <Card.Title class="text-lg">模型</Card.Title>
-          <span class="text-muted-foreground truncate text-sm">
-            ({visibleModels.length} / {$models.length})
+    <Card.Header class="shrink-0 gap-2 px-4 py-3.5 sm:px-5">
+      <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <div class="flex min-w-0 items-center gap-3">
+          <span class="bg-primary/10 text-primary flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/20">
+            <Boxes class="size-4.5" />
           </span>
-          <span class="text-muted-foreground text-xs uppercase tracking-wide">
-            {readyCount} 个就绪
-          </span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <Card.Title class="text-base font-semibold">模型管理</Card.Title>
+              <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
+                {visibleModels.length} / {$models.length}
+              </span>
+              <span class="bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
+                {readyCount} 个就绪
+              </span>
+            </div>
+            <p class="text-muted-foreground mt-0.5 text-xs">
+              查看模型运行状态、手动加载或卸载实例，并管理远程节点与配置方案。
+            </p>
+          </div>
         </div>
         <div class="flex items-center gap-2 sm:ml-auto">
           <Button

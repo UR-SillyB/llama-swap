@@ -19,11 +19,12 @@
     type ActivityFilters,
   } from "../lib/activityFilters";
   import { formatDuration } from "../lib/format";
+  import { httpStatusBadgeClass } from "../lib/localize";
   import ActivityStats from "../components/ActivityStats.svelte";
   import ActivityTable from "../components/ActivityTable.svelte";
   import * as Card from "$lib/components/ui/card/index.js";
   import { Button } from "$lib/components/ui/button/index.js";
-  import { AlertTriangle, ChevronDown, ChevronUp, Download, Gauge } from "@lucide/svelte";
+  import { AlertTriangle, ChevronDown, ChevronUp, Download, Gauge, RotateCcw } from "@lucide/svelte";
 
   const storedPageSize = persistentStore<number>("activity-page-size", 25);
   const storedFilters = persistentStore<ActivityFilters>(
@@ -150,59 +151,58 @@
   });
 </script>
 
-<div class="p-2">
-  <div class="mt-4 mb-4">
-    <ActivityStats {stats} filtered={hasActiveFilters(filters)} />
-  </div>
+<div class="mx-auto flex w-full max-w-[1600px] flex-col gap-4">
+  <ActivityStats {stats} filtered={hasActiveFilters(filters)} />
 
   {#if alertsState && (alertsState.err_rate_5m > 0 || alertsState.active_count > 0)}
     {@const highErr = alertsState.err_rate_5m >= 5 || alertsState.active_count > 0}
     <div
-      class={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+      class={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
         highErr
-          ? "border-destructive/50 bg-destructive/10 text-destructive"
+          ? "border-destructive/40 bg-destructive/8 text-destructive"
           : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
       }`}
       role="status"
     >
       <div class="flex flex-wrap items-center gap-2">
         <AlertTriangle class="size-4 shrink-0" />
-        <span class="font-semibold">5 分钟错误率: {alertsState.err_rate_5m.toFixed(1)}%</span>
+        <span class="font-semibold">最近 5 分钟错误率: {alertsState.err_rate_5m.toFixed(1)}%</span>
         {#if alertsState.active_count > 0}
           <span>· {alertsState.active_count} 个活跃告警</span>
         {/if}
       </div>
       {#if alertsState.err_rate_5m > 0}
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
-          class="h-6 px-2 text-xs"
+          class="h-7 px-2.5 text-xs"
           onclick={() => applyQuickFilter({ status: "error" })}
         >
-          仅看失败
+          仅查看失败请求
         </Button>
       {/if}
     </div>
   {/if}
 
   {#if inspect}
-    <Card.Root class="mb-4 p-3">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-3 text-sm">
-          <span class="font-medium">请求诊断分析</span>
+    <Card.Root class="gap-0 py-0">
+      <Card.Header class="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/70 px-4 py-3">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span class="font-semibold">请求诊断分析</span>
           <span class="text-muted-foreground text-xs tabular-nums">
-            已分析: {inspect.total_requests} · 错误:
-            <span class={inspect.error_requests > 0 ? "font-semibold text-destructive" : "text-foreground"}>
+            已分析 <strong class="text-foreground">{inspect.total_requests}</strong> 条 ·
+            错误
+            <strong class={inspect.error_requests > 0 ? "text-destructive" : "text-foreground"}>
               {inspect.error_requests} ({inspect.error_rate_percent.toFixed(1)}%)
-            </span>
-            · 慢请求 (&ge;{inspect.slow_duration_ms}ms 或 &le;{inspect.slow_tps} tok/s):
-            <span class={inspect.slow_requests > 0 ? "font-semibold text-amber-500" : "text-foreground"}>
+            </strong>
+            · 慢请求 (&ge;{inspect.slow_duration_ms}ms 或 &le;{inspect.slow_tps} tok/s)
+            <strong class={inspect.slow_requests > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"}>
               {inspect.slow_requests}
-            </span>
+            </strong>
           </span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
           <Button
             variant={filters.status === "error" ? "default" : "outline"}
             size="sm"
@@ -210,7 +210,7 @@
             onclick={() => applyQuickFilter({ status: filters.status === "error" ? "" : "error" })}
           >
             <AlertTriangle class="mr-1 size-3.5" />
-            错误 ({inspect.error_requests})
+            仅看错误 ({inspect.error_requests})
           </Button>
           <Button
             variant={filters.maxTPS === "5" ? "default" : "outline"}
@@ -228,12 +228,13 @@
               class="h-7 text-xs"
               onclick={() => setFilters(emptyActivityFilters())}
             >
-              重置
+              <RotateCcw class="mr-1 size-3" />
+              重置筛选
             </Button>
           {/if}
           <a
             href={activityExportUrl("csv", filters)}
-            class="border-input bg-background hover:bg-accent inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-medium"
+            class="border-border bg-background hover:bg-muted inline-flex h-7 items-center rounded-lg border px-2.5 text-xs font-medium transition-colors"
           >
             <Download class="mr-1 size-3.5" />
             导出 CSV
@@ -241,7 +242,7 @@
           <Button
             variant="ghost"
             size="sm"
-            class="h-7 text-xs"
+            class="text-muted-foreground h-7 text-xs"
             onclick={() => (inspectOpen = !inspectOpen)}
           >
             {inspectOpen ? "收起明细" : "展开明细"}
@@ -252,47 +253,49 @@
             {/if}
           </Button>
         </div>
-      </div>
+      </Card.Header>
 
       {#if inspectOpen}
-        <div class="mt-3 grid gap-4 border-t pt-3 lg:grid-cols-2">
-          <div>
-            <div class="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wider">
-              各模型速度与稳定性
+        <Card.Content class="grid gap-6 p-4 lg:grid-cols-2">
+          <div class="min-w-0">
+            <div class="text-muted-foreground mb-2.5 text-xs font-semibold">
+              各模型速度与稳定性表现
             </div>
             {#if inspect.model_summaries.length === 0}
-              <p class="text-muted-foreground text-xs">当前筛选条件下无请求。</p>
+              <div class="bg-muted/25 text-muted-foreground rounded-lg border border-dashed py-6 text-center text-xs">
+                当前筛选条件下暂无模型请求数据
+              </div>
             {:else}
-              <div class="overflow-x-auto">
+              <div class="overflow-x-auto rounded-lg border border-border/70">
                 <table class="w-full text-xs">
                   <thead>
-                    <tr class="text-muted-foreground border-b text-left">
-                      <th class="py-1 pr-2">模型</th>
-                      <th class="py-1 pr-2">请求数</th>
-                      <th class="py-1 pr-2">错误率</th>
-                      <th class="py-1 pr-2">平均 TTFT</th>
-                      <th class="py-1 pr-2" title="按 token 加权的生成速度；括号内为 P50">生成速度</th>
-                      <th class="py-1">P95 耗时</th>
+                    <tr class="bg-muted/40 text-muted-foreground border-b text-left">
+                      <th class="px-3 py-2 font-medium">模型</th>
+                      <th class="px-2.5 py-2 font-medium">请求数</th>
+                      <th class="px-2.5 py-2 font-medium">错误率</th>
+                      <th class="px-2.5 py-2 font-medium">平均首字延迟</th>
+                      <th class="px-2.5 py-2 font-medium" title="按 Token 加权的生成速度；括号内为 P50">生成速度</th>
+                      <th class="px-3 py-2 font-medium">P95 耗时</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody class="divide-y divide-border/50">
                     {#each inspect.model_summaries as ms (ms.model)}
-                      <tr class="border-b border-border/50 tabular-nums">
-                        <td class="py-1 pr-2 font-medium">{ms.model}</td>
-                        <td class="py-1 pr-2">{ms.requests}</td>
-                        <td class={["py-1 pr-2", ms.error_count > 0 && "text-destructive"]}>
+                      <tr class="hover:bg-muted/25 tabular-nums transition-colors">
+                        <td class="px-3 py-2 font-medium">{ms.model}</td>
+                        <td class="px-2.5 py-2">{ms.requests}</td>
+                        <td class={["px-2.5 py-2", ms.error_count > 0 && "font-medium text-destructive"]}>
                           {ms.error_rate_percent.toFixed(1)}%
                         </td>
-                        <td class="py-1 pr-2">{ms.avg_ttft_ms > 0 ? formatDuration(Math.round(ms.avg_ttft_ms)) : "-"}</td>
-                        <td class="py-1 pr-2">
+                        <td class="px-2.5 py-2">{ms.avg_ttft_ms > 0 ? formatDuration(Math.round(ms.avg_ttft_ms)) : "-"}</td>
+                        <td class="px-2.5 py-2">
                           {#if ms.avg_tokens_per_second > 0}
-                            {ms.avg_tokens_per_second.toFixed(1)} t/s
-                            <span class="text-muted-foreground">(P50 {ms.p50_tokens_per_second.toFixed(1)})</span>
+                            <span class="font-medium">{ms.avg_tokens_per_second.toFixed(1)}</span>
+                            <span class="text-muted-foreground"> tok/s (P50 {ms.p50_tokens_per_second.toFixed(1)})</span>
                           {:else}
                             -
                           {/if}
                         </td>
-                        <td class="py-1">{ms.p95_duration_ms > 0 ? formatDuration(Math.round(ms.p95_duration_ms)) : "-"}</td>
+                        <td class="px-3 py-2">{ms.p95_duration_ms > 0 ? formatDuration(Math.round(ms.p95_duration_ms)) : "-"}</td>
                       </tr>
                     {/each}
                   </tbody>
@@ -301,35 +304,40 @@
             {/if}
           </div>
 
-          <div>
-            <div class="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wider">
-              高频错误与状态码分布
+          <div class="min-w-0">
+            <div class="text-muted-foreground mb-2.5 text-xs font-semibold">
+              高频错误与 HTTP 状态码分布
             </div>
             {#if inspect.status_breakdown.length > 0}
-              <div class="mb-2 flex flex-wrap gap-2 text-xs tabular-nums">
+              <div class="mb-3 flex flex-wrap gap-1.5 text-xs tabular-nums">
                 {#each inspect.status_breakdown as sb (sb.status_code)}
-                  <span class="rounded border px-2 py-0.5">
-                    HTTP {sb.status_code}: <strong>{sb.count}</strong>
+                  <span class={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium ${httpStatusBadgeClass(sb.status_code)}`}>
+                    HTTP {sb.status_code}
+                    <span class="font-bold">{sb.count}</span>
                   </span>
                 {/each}
               </div>
             {/if}
             {#if inspect.top_errors.length === 0}
-              <p class="text-muted-foreground text-xs">当前筛选条件下无错误记录。</p>
+              <div class="bg-muted/25 text-muted-foreground rounded-lg border border-dashed py-6 text-center text-xs">
+                当前筛选条件下无错误记录
+              </div>
             {:else}
-              <ul class="space-y-1 text-xs">
+              <ul class="space-y-1.5 text-xs">
                 {#each inspect.top_errors.slice(0, 6) as errItem}
-                  <li class="flex items-start justify-between gap-2 rounded bg-muted/40 px-2 py-1">
-                    <span class="truncate font-mono" title={errItem.error_msg}>
+                  <li class="bg-destructive/6 border-destructive/15 flex items-start justify-between gap-2 rounded-lg border px-3 py-1.5">
+                    <span class="truncate font-mono text-destructive" title={errItem.error_msg}>
                       [{errItem.model || "-"}] {errItem.error_msg}
                     </span>
-                    <span class="shrink-0 font-semibold tabular-nums">{errItem.count}×</span>
+                    <span class="bg-destructive/15 text-destructive shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
+                      {errItem.count}×
+                    </span>
                   </li>
                 {/each}
               </ul>
             {/if}
           </div>
-        </div>
+        </Card.Content>
       {/if}
     </Card.Root>
   {/if}
@@ -351,7 +359,8 @@
     onSortChange={setSort}
     {filters}
     onFiltersChange={setFilters}
-    cardClass="min-h-[30rem] overflow-auto"
+    title="请求明细日志"
+    cardClass="min-h-[28rem] overflow-auto"
     emptyMessage="暂无请求活动记录"
   />
 </div>

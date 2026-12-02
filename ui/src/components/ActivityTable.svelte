@@ -46,6 +46,7 @@
   import MiddleEllipsis from "./activity-table/MiddleEllipsis.svelte";
   import SourceCell from "./activity-table/SourceCell.svelte";
   import SpeedCell from "./activity-table/SpeedCell.svelte";
+  import StatusOrTaskCell from "./activity-table/StatusOrTaskCell.svelte";
   import ExportDialog from "./activity-table/ExportDialog.svelte";
   import { buildActivityMarkdown, formatDrafted } from "../lib/activityExport";
   import { elementToPngBlob } from "../lib/tableImage";
@@ -200,8 +201,8 @@
     if (withModel) cols.push({ id: "model", label: "模型", defaultVisible: true });
     cols.push(
       { id: "request", label: "请求", defaultVisible: true },
-      { id: "identity", label: "地址", defaultVisible: true },
-      { id: "user_agent", label: "User-Agent", defaultVisible: true },
+      { id: "identity", label: "来源地址", defaultVisible: true },
+      { id: "user_agent", label: "客户端 (UA)", defaultVisible: true },
       { id: "session_id", label: "会话 ID", defaultVisible: true },
       { id: "bytes_received", label: "已接收字节", defaultVisible: true }
     );
@@ -420,8 +421,8 @@
       {
         id: "task",
         accessorKey: "task",
-        header: "任务",
-        cell: ({ row }) => row.original.task || "-",
+        header: "任务类型",
+        cell: ({ row }) => renderComponent(StatusOrTaskCell, { kind: "task", value: row.original.task }),
       },
       {
         id: "req_path",
@@ -433,7 +434,7 @@
         id: "resp_status_code",
         accessorKey: "resp_status_code",
         header: "状态码",
-        cell: ({ row }) => String(row.original.resp_status_code || "-"),
+        cell: ({ row }) => renderComponent(StatusOrTaskCell, { kind: "status", value: row.original.resp_status_code }),
       },
       {
         id: "resp_content_type",
@@ -599,10 +600,10 @@
   // an inset shadow because a collapsed table border does not paint reliably on
   // a sticky cell.
   let thClass = $derived(
-    (compact ? "px-2 py-2 h-9" : "px-3 py-3 h-12") +
-      " bg-card sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--border)]"
+    (compact ? "px-2.5 py-2 h-9" : "px-3 py-2.5 h-10") +
+      " bg-card/95 backdrop-blur-xs sticky top-0 z-10 text-xs font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]"
   );
-  let tdClass = $derived(compact ? "px-2 py-2" : "px-3 py-4");
+  let tdClass = $derived(compact ? "px-2.5 py-2 text-xs" : "px-3 py-2.5 text-sm");
   let inflightThClass = $derived(compact ? "h-7 px-2 py-1" : "h-8 px-3 py-1.5");
   let inflightTdClass = $derived(compact ? "px-2 py-1" : "px-3 py-1.5");
   let visibleColumnCount = $derived(table.getVisibleLeafColumns().length);
@@ -748,72 +749,84 @@
 </script>
 
 {#if showInflight}
-<Card.Root class="relative p-3">
-  <div class="flex items-center gap-2 pr-16 text-sm">
-    <span class="text-muted-foreground text-xs uppercase tracking-wider">进行中的请求</span>
-    <span>
-      <span class="font-semibold">{inflightRequests.length}</span> 个活跃
-    </span>
-  </div>
+<Card.Root class="relative gap-0 py-0 {inflightRequests.length > 0 ? 'ring-primary/25 ring-1' : ''}">
+  <div class="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
+    <div class="flex items-center gap-2.5">
+      <span class="relative flex size-2 shrink-0">
+        {#if inflightRequests.length > 0}
+          <span class="bg-primary absolute inline-flex h-full w-full animate-ping rounded-full opacity-75"></span>
+          <span class="bg-primary relative inline-flex size-2 rounded-full"></span>
+        {:else}
+          <span class="bg-muted-foreground/40 relative inline-flex size-2 rounded-full"></span>
+        {/if}
+      </span>
+      <span class="font-medium">进行中的请求</span>
+      <span class="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-xs font-medium tabular-nums">
+        {inflightRequests.length} 个活跃
+      </span>
+    </div>
 
-  <div class="absolute right-2 top-2 flex items-center gap-1">
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger
-        class="text-muted-foreground hover:bg-muted inline-flex size-6 items-center justify-center rounded-full"
-        title="选择进行中请求列"
-      >
-        <Columns3 class="size-4" />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
-        <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium uppercase tracking-wider">
-          显示列 <span class="text-[10px] normal-case tracking-normal">(拖拽排序)</span>
-        </DropdownMenu.Label>
-        {#each inflightColumnOrder as columnId (columnId)}
-          <div
-            animate:flip={{ duration: 200 }}
-            draggable="true"
-            role="button"
-            tabindex="-1"
-            aria-label="拖拽排序 {inflightColumnLabelMap[columnId] ?? columnId}"
-            ondragstart={(event) => handleInflightColDragStart(event, columnId)}
-            ondragover={(event) => handleInflightColDragOver(event, columnId)}
-            ondrop={handleInflightColDrop}
-            ondragend={clearInflightColumnDrag}
-            class={inflightDragColId === columnId ? "opacity-40" : ""}
-          >
-            <DropdownMenu.CheckboxItem
-              checked={inflightColumnVisibility[columnId] !== false}
-              onCheckedChange={(visible) => toggleInflightColumn(columnId, !!visible)}
-              closeOnSelect={false}
+    <div class="flex items-center gap-1">
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger
+          class="text-muted-foreground hover:bg-muted inline-flex size-7 items-center justify-center rounded-md"
+          title="选择进行中请求列"
+        >
+          <Columns3 class="size-4" />
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" class="min-w-[18rem] max-h-[60vh] overflow-y-auto p-0">
+          <DropdownMenu.Label class="text-muted-foreground border-b px-3 py-2 text-xs font-medium">
+            显示列 <span class="text-[11px] font-normal">(拖拽排序)</span>
+          </DropdownMenu.Label>
+          {#each inflightColumnOrder as columnId (columnId)}
+            <div
+              animate:flip={{ duration: 200 }}
+              draggable="true"
+              role="button"
+              tabindex="-1"
+              aria-label="拖拽排序 {inflightColumnLabelMap[columnId] ?? columnId}"
+              ondragstart={(event) => handleInflightColDragStart(event, columnId)}
+              ondragover={(event) => handleInflightColDragOver(event, columnId)}
+              ondrop={handleInflightColDrop}
+              ondragend={clearInflightColumnDrag}
+              class={inflightDragColId === columnId ? "opacity-40" : ""}
             >
-              <GripVertical class="text-muted-foreground/50 size-4 cursor-grab active:cursor-grabbing" />
-              <span class="flex-1">{inflightColumnLabelMap[columnId] ?? columnId}</span>
-            </DropdownMenu.CheckboxItem>
-          </div>
-        {/each}
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+              <DropdownMenu.CheckboxItem
+                checked={inflightColumnVisibility[columnId] !== false}
+                onCheckedChange={(visible) => toggleInflightColumn(columnId, !!visible)}
+                closeOnSelect={false}
+              >
+                <GripVertical class="text-muted-foreground/50 size-4 cursor-grab active:cursor-grabbing" />
+                <span class="flex-1">{inflightColumnLabelMap[columnId] ?? columnId}</span>
+              </DropdownMenu.CheckboxItem>
+            </div>
+          {/each}
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
 
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      class="text-muted-foreground rounded-full"
-      onclick={() => setInflightOpen(!inflightOpen)}
-      title={inflightOpen ? "收起进行中请求" : "展开进行中请求"}
-    >
-      {#if inflightOpen}
-        <X />
-      {:else}
-        <ChevronDown />
+      {#if inflightRequests.length > 0}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="text-muted-foreground size-7"
+          onclick={() => setInflightOpen(!inflightOpen)}
+          title={inflightOpen ? "收起进行中请求" : "展开进行中请求"}
+        >
+          {#if inflightOpen}
+            <X class="size-4" />
+          {:else}
+            <ChevronDown class="size-4" />
+          {/if}
+        </Button>
       {/if}
-    </Button>
+    </div>
   </div>
 
-  {#if inflightOpen}
-    <div class="mt-2 overflow-x-auto">
+  {#if inflightOpen && inflightRequests.length > 0}
+    <div class="overflow-x-auto border-t border-border/70">
       <Table.Root class="min-w-full">
         <Table.Header>
-          <Table.Row>
+          <Table.Row class="bg-muted/35">
             {#each visibleInflightColumns as columnId (columnId)}
               <Table.Head class={inflightThClass}>{inflightColumnLabelMap[columnId] ?? columnId}</Table.Head>
             {/each}
@@ -859,12 +872,6 @@
                 </Table.Cell>
               {/each}
             </Table.Row>
-          {:else}
-            <Table.Row>
-              <Table.Cell colspan={Math.max(visibleInflightColumns.length, 1)} class="text-muted-foreground py-4 text-center text-sm">
-                暂无进行中的请求
-              </Table.Cell>
-            </Table.Row>
           {/each}
         </Table.Body>
       </Table.Root>
@@ -873,7 +880,7 @@
 </Card.Root>
 {/if}
 
-<Card.Root class="mt-3 shrink-0 gap-0 overflow-hidden py-0 {cardClass}">
+<Card.Root class="shrink-0 gap-0 overflow-hidden py-0 {cardClass}">
   <Card.Header class="flex items-center justify-between border-b px-4 py-2">
     <div class="flex items-center gap-2">
       {#if title}

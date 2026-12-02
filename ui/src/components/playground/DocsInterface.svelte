@@ -329,7 +329,7 @@
       patchLast({ interrupted: "cancelled" });
       return;
     }
-    appendError(error instanceof Error ? error.message : "An error occurred");
+    appendError(error instanceof Error ? error.message : "发生未知错误");
   }
 
   /** The conversation to send, with the Docs Agent's prompt prepended. */
@@ -447,9 +447,7 @@
           break;
 
         case "max_iterations":
-          agentNotice =
-            `Stopped after ${event.n} tool ${event.n === 1 ? "round" : "rounds"}. ` +
-            `Send another message to continue.`;
+          agentNotice = `已完成 ${event.n} 轮工具调用并暂停，请发送下一条消息继续。`;
           break;
 
         case "error":
@@ -527,24 +525,21 @@
         <!-- restoring the last conversation: no suggestions flash -->
       {:else if messages.length === 0}
         <EmptyState full>
-          <div class="w-full max-w-xl px-4 text-center">
-            <p class="text-foreground text-sm font-medium">向 llama-swap 助手咨询配置与使用问题</p>
-            <p class="mt-1 text-sm">
-              点击下方任意示例问题或直接输入你的疑问即可开始。
+          <div class="w-full max-w-2xl px-4 text-center">
+            <p class="text-foreground text-base font-semibold">向 llama-swap 文档助手咨询配置与使用问题</p>
+            <p class="text-muted-foreground mt-1 text-xs sm:text-sm">
+              点击下方任意推荐主题或直接输入你的问题，助手会检索本地知识库与当前配置作答。
             </p>
-            <div class="mt-4 flex flex-col gap-2">
+            <div class="mt-5 grid gap-2.5 sm:grid-cols-2">
               {#each suggestions as suggestion (suggestion.number)}
                 <button
                   type="button"
-                  class="hover:bg-muted/70 disabled:hover:bg-transparent min-h-14 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:opacity-50"
+                  class="border-border/80 bg-card hover:border-primary/40 hover:bg-primary/5 disabled:hover:bg-card flex min-h-16 cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left text-sm transition-all disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={!canSend}
                   onclick={() => ask(suggestion.question)}
                 >
-                  <!-- The number is the topic's place in the pool, not this
-                       button's place on screen, so it stays muted: it labels
-                       the question rather than competing with it. -->
-                  <span class="text-muted-foreground tabular-nums">#{suggestion.number}.</span>
-                  {suggestion.question}
+                  <span class="text-primary/80 font-mono text-[11px] font-medium tabular-nums">#{suggestion.number}</span>
+                  <span class="mt-1 leading-snug font-medium text-foreground">{suggestion.question}</span>
                 </button>
               {/each}
             </div>

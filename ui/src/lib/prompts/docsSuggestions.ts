@@ -21,131 +21,131 @@
  */
 export const DOCS_SUGGESTIONS: string[] = [
   // The running config, read through config__get_config.
-  "What can llama-swap do that I'm not using?",
-  "What models are set up here?",
-  "Which models stay loaded, and how much memory do they use?",
+  "llama-swap 有哪些我还没用到的实用功能？",
+  "当前配置里都有哪些模型？",
+  "哪些模型会常驻内存？它们占用了多少显存/内存？",
 
   // guides/routing/groups-and-matrix, guides/routing/profiles-and-selectors
-  "How can I keep several models ready at once?",
-  "How can I switch between sets of models?",
-  "Can one model name choose a different model each time?",
+  "如何让多个模型同时保持就绪状态？",
+  "如何在不同的模型组合（Profile）之间快速切换？",
+  "可以让同一个模型名在每次请求时动态选择不同模型吗？",
 
   // guides/model-runtime/ttl-and-unloading, .../troubleshooting-model-wont-load
-  "How do I unload a model after five minutes idle?",
-  "A model won't start. How do I fix it?",
+  "如何设置在空闲 5 分钟后自动卸载模型？",
+  "某个模型无法启动，应该如何排查修复？",
 
   // guides/connectivity/remote-peers, examples/peers-and-multi-host
-  "How do I use models on another computer?",
+  "如何调用另一台机器上的模型服务？",
 
   // guides/operations/startup-preloading-and-hooks
-  "How do I load my most-used models at startup?",
+  "如何在启动时自动预加载最常用的模型？",
 
   // guides/routing/capacity-and-queues
-  "How many requests can one model handle at once?",
+  "单个模型最多可以同时处理多少个并发请求？",
 
   // guides/api-integration/filters-and-request-rewriting
-  "How do I stop apps changing a model's settings?",
+  "如何防止客户端应用覆盖模型原有的采样参数？",
 
   // guides/configuration/macros
-  "How do I avoid repeating a long command for every model?",
+  "如何避免在每个模型下重复编写冗长的启动命令？",
 
   // guides/api-integration/api-keys-and-auth
-  "How do I keep API keys out of my config file?",
+  "如何避免把 API 密钥明文写进配置文件？",
 
   // guides/model-runtime/capabilities-and-model-listings
-  "How do I tell apps a model can handle images or tools?",
+  "如何告诉客户端某个模型支持图像识别或工具调用？",
 
   // guides/model-runtime/client-compatibility-and-loading-feedback
-  "My app fails while a model loads. What can I do?",
+  "模型还在加载时客户端请求就超时失败，该怎么解决？",
 
   // guides/operations/observability-storage-and-activity
-  "Can I save requests and responses while I troubleshoot?",
+  "排查问题时可以开启请求和响应内容抓包保存吗？",
 
   // guides/api-integration/mcp-endpoint
-  "How do I connect an MCP app to this server?",
+  "如何将支持 MCP 的客户端连接到此服务端？",
 
   // guides/operations/tailcat
-  "How do I reach this server safely from another network?",
+  "如何通过其他网络环境安全访问本服务？",
 
   // guides/operations/container-security
-  "How do I run llama-swap more safely in a container?",
+  "如何在容器环境中更安全地运行 llama-swap？",
 
   // guides/model-runtime/writing-cmd
-  "What is the smallest model setup to get started?",
-  "My model starts but does not answer. What is wrong?",
-  "Can I use a server other than llama-server?",
-  "How do I set up tool use in llama-server?",
-  "How do I make a model use certain GPUs?",
-  "How do I send a different model name to the server behind llama-swap?",
+  "最精简可用的模型启动配置怎么写？",
+  "模型启动成功但请求没有回复，可能是什么原因？",
+  "除了 llama-server，还能对接其他推理引擎吗？",
+  "如何在 llama-server 中开启工具调用支持？",
+  "如何指定某个模型只运行在特定的几张 GPU 上？",
+  "如何向后端服务转发不同于外部请求名的模型 ID？",
 
   // guides/model-runtime/ttl-and-unloading
-  "How does automatic model unloading work?",
-  "How do I fully stop a Docker model container?",
-  "How do I unload a model right now?",
-  "Which models should always stay loaded?",
+  "模型自动卸载策略是如何触发的？",
+  "如何彻底停止并清理 Docker 容器化的模型？",
+  "如何立即手动卸载当前正在运行的模型？",
+  "哪些模型适合配置为常驻加载不卸载？",
 
   // guides/model-runtime/capabilities-and-model-listings,
   // guides/model-runtime/client-compatibility-and-loading-feedback
-  "Why does my model say it supports tools but not use them?",
-  "How do I show model nicknames to apps?",
-  "How can an app show that a model is still loading?",
+  "模型明明声明支持工具调用，为什么实际不会触发？",
+  "如何向客户端应用展示更友好的模型别名？",
+  "如何让客户端界面显示模型正在加载的进度提示？",
 
   // guides/model-runtime/troubleshooting-model-wont-load,
   // guides/connectivity/proxy-timeouts
-  "How do I make sure llama-swap knows when a model is ready?",
-  "Where can I find why a model did not start?",
-  "A model takes forever to start. Should I just wait longer?",
+  "如何确保 llama-swap 准确判断模型已启动就绪？",
+  "在哪里可以查看模型启动失败的具体原因？",
+  "模型启动耗时很长，应该调大哪些超时设置？",
 
   // guides/routing/groups-and-matrix
-  "How should I arrange models that can run together?",
-  "How do I keep embeddings ready while swapping chat models?",
-  "How do I stop a slow model being unloaded too soon?",
+  "如何合理编排可以共存运行的模型分组？",
+  "如何在切换对话模型时保持向量模型始终在线？",
+  "如何防止长任务期间慢速模型被提前卸载？",
 
   // guides/routing/capacity-and-queues
-  "How do I limit a model's requests at one time?",
-  "How do I put chat requests ahead of batch jobs?",
+  "如何限制单个模型的最大并发请求数？",
+  "如何让实时对话请求优先于批量任务执行？",
 
   // guides/routing/profiles-and-selectors
-  "How do I choose a model that is already ready?",
-  "How do I use a remote model only when my local one is busy?",
-  "How do I hide a model in one profile?",
+  "如何优先路由到当前已经加载就绪的模型？",
+  "如何配置仅在本地模型繁忙时自动溢出到远程节点？",
+  "如何在特定配置方案（Profile）中隐藏某些模型？",
 
   // guides/connectivity/remote-peers, examples/peers-and-multi-host
-  "How do I tell apart matching model names from different places?",
-  "How do I allow more time for a slow remote service?",
-  "How do I use cloud models alongside local models?",
+  "多个节点存在同名模型时该如何区分调用？",
+  "如何为响应较慢的远程节点放宽超时时间？",
+  "如何把云端 API 模型与本地模型混用调度？",
 
   // guides/connectivity/upstream-passthrough
-  "How do I stop website files from starting a model?",
+  "如何防止浏览器加载静态文件误触发模型启动？",
 
   // guides/api-integration/api-keys-and-auth
-  "How do I require API keys and change them without downtime?",
-  "When do I need a reverse proxy for access control?",
+  "如何配置 API Key 鉴权并实现不停机热更新密钥？",
+  "什么场景下需要在前端再套一层反向代理做权限控制？",
 
   // guides/api-integration/filters-and-request-rewriting
-  "How do I offer different presets without reloading a model?",
-  "How do I remove settings a provider does not support?",
-  "What order are model names and request settings applied in?",
+  "如何在不重载模型的情况下提供多套预设参数？",
+  "如何过滤剔除上游模型不支持的请求字段？",
+  "模型别名映射与请求参数改写的生效顺序是怎样的？",
 
   // guides/api-integration/mcp-endpoint
-  "How do I connect an MCP app to llama-swap's help?",
-  "Which MCP tools can check this server's setup?",
+  "如何将 MCP 客户端接入 llama-swap 的内置文档助手？",
+  "有哪些 MCP 工具可以直接检查当前服务端配置状态？",
 
   // guides/configuration/macros
-  "How do I reuse the same setup for several models?",
-  "How do environment variables keep secrets out of my config?",
+  "如何使用宏（Macro）为多个模型复用同一套配置？",
+  "如何利用环境变量将敏感密钥隔离在配置文件之外？",
 
   // guides/operations/startup-preloading-and-hooks
-  "How do I load a model when llama-swap starts?",
-  "When should I run a command at startup?",
+  "如何在 llama-swap 启动阶段自动加载指定模型？",
+  "什么情况下适合配置服务启动钩子（Hooks）？",
 
   // guides/operations/observability-storage-and-activity
-  "Where can I see slow requests and model activity?",
-  "How do I keep more history while I troubleshoot?",
+  "在哪里查看慢请求诊断与模型历史活动统计？",
+  "排查复杂问题时如何扩大历史记录的保留时长？",
 
   // guides/operations/tailcat
-  "How do I limit who can reach my server through Tailcat?",
-  "How do I connect to another server through Tailcat?",
+  "如何限制通过 Tailcat 访问当前服务的权限范围？",
+  "如何通过 Tailcat 组网连接到另一台远程服务器？",
 
 ];
 
