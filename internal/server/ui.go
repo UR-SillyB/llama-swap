@@ -15,16 +15,21 @@ import (
 // while embed_notag.go provides an empty filesystem for plain builds and tests.
 // See those files for details.
 
-// acceptsBrotli reports whether the client accepts brotli. Brotli is the only
-// encoding the UI build pre-compresses; clients without it get the original
-// file uncompressed.
-func acceptsBrotli(acceptEncoding string) bool {
+// acceptsEncoding reports whether an Accept-Encoding header offers enc.
+func acceptsEncoding(acceptEncoding, enc string) bool {
 	for _, part := range strings.Split(acceptEncoding, ",") {
-		if strings.TrimSpace(strings.SplitN(part, ";", 2)[0]) == "br" {
+		if strings.EqualFold(strings.TrimSpace(strings.SplitN(part, ";", 2)[0]), enc) {
 			return true
 		}
 	}
 	return false
+}
+
+// acceptsBrotli reports whether the client accepts brotli. Brotli is the only
+// encoding the UI build pre-compresses; clients without it get the original
+// file uncompressed.
+func acceptsBrotli(acceptEncoding string) bool {
+	return acceptsEncoding(acceptEncoding, "br")
 }
 
 // Cache-Control policies for the UI build (docs/development/ui-redesign.md

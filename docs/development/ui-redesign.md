@@ -1624,9 +1624,10 @@ Panel 作品库     meta: 最新 120 张 · 共 236 张        actions: [管理]
 | **WP13 AI 创作台** | WP1（令牌取值定稿） | `rog-engines/comfyui-openai-proxy/studio.html` | 12.2–12.7 节全部内容。整个文件只归 WP13，CSS、HTML、JS 不拆给多个子代理 |
 | **WP14 文档解析外观** | WP1 | `rog-engines/mineru-scripts/combined_server.py`（只加注入样式和脚本的代码）、`rog-engines/mineru-scripts/patches/gradio_upload.js`（只改样式相关部分）、新增 `rog-engines/mineru-scripts/patches/theme.css` | 12.8 节 |
 | **WP15 主界面衔接** | WP3、WP13 | 新增 `ui/src/lib/apps.ts`；`AppSidebar.svelte`、`shell/CommandPalette.svelte`、`ModelDetail.svelte` 头部按钮；`lib/designTokens.test.ts` 新增用例 | 12.10 节。改 WP3、WP6 名下的文件时，只追加，不改已有逻辑；如果这些工作包还没合并，先与它们协调 |
+| **WP16 门户** | WP1 | `internal/server/portal.html` | 12.12 节：令牌、命名、图标与主控制台对齐 |
 
 - `server.py` 不在任何工作包的改动范围内：接口和页面输出都不改。
-- `internal/server/portal.html` 已经有“AI 创作台”“MinerU”入口，不改；把按钮文案“MinerU”统一为“文档解析”的事放到门户自己的改版里，这里只记录。
+- `internal/server/portal.html` 原本不在任何工作包内；本次追加 WP16，按 12.12 节与主控制台对齐（令牌、命名、图标、交互），接口路径和页面功能不变。
 
 **验收：**
 
@@ -1639,3 +1640,16 @@ Panel 作品库     meta: 最新 120 张 · 共 236 张        actions: [管理]
   - 键盘能完成：切换功能、上传（回车打开文件选择）、选尺寸、生成、打开和关闭大图、确认删除。
 - WP14：浅色和深色下各截图一张，上传一个文件走完进度、完成、失败重试三种状态。
 - WP15：`make test-ui` 通过（包括新的令牌同步用例）；侧边栏和命令面板里的入口只在对应模型存在时出现，点进去能到达正确的功能。
+- WP16：`TestDesignTokens_PortalInSync` 通过；浅色/深色、两套强调色和一套经典主题下截图，375px、768px、1280px、1920px 无横向溢出；端点在控制台里可复制，页面在控制台切换主题后自动跟随。
+
+### 12.12 门户（`/` 导航页）
+
+`internal/server/portal.html` 是 llama-swap 根路径的导航页，与控制台、AI 创作台并列。它与主控制台对齐：
+
+- **令牌：** 直接复制 `ui/src/index.css` 的 `:root`、`.dark`、8 套强调色和 3 套经典主题块，不新增颜色；`ui/src/lib/designTokens.test.ts` 的 `TestDesignTokens_PortalInSync` 逐个比对（含 `[data-theme]` 经典主题），漂移即失败。
+- **跟随控制台主题：** `theme-mode` 决定明暗，`theme-name` 决定 `data-accent` / `data-theme`，存储键与控制台、AI 创作台一致；控制台在另一个标签页改主题时，门户通过 `storage` 事件实时跟上。门户顶栏只循环明暗三态（跟随系统 → 深色 → 浅色），强调色仍只在控制台的设置里改。
+- **命名：** 与 12.9 术语表一致：AI 创作台、文档解析、在线测试、运行日志；控制台入口叫“进入控制台”。
+- **视觉：** 页面背景 `--background`，卡片 `--card` + 1px `--border` + 12px 圆角，按钮 32px 高、8px 圆角，图标统一 18px lucide 线条（不使用 emoji），主按钮只用 `--primary` 实色，不再使用渐变。
+- **保留的功能：** 版本徽标、SSE 连接状态、GPU / 内存遥测、运行中实例与单个 / 全部释放、7 个控制台入口、独立 Web 应用卡片（状态徽标、端点复制、打开网页）、按能力分组的接口卡片（页签筛选、搜索、模型名复制、音色浮层、看板详情）。
+- **无 GPU 采样时：** 显示硬件探测到的加速器名称与显存容量，隐藏进度条并注明“该平台不提供实时显存采样”；完全没有 GPU 时整块隐藏，不留一排横杠。
+- **响应式：** `md` 以下隐藏顶栏的四个应用快捷入口（下方卡片已有），搜索框占满一行；375 / 768 / 1280 / 1920 无横向溢出。

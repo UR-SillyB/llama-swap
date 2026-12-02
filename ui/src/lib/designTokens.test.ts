@@ -194,12 +194,27 @@ const ROG_ENGINE_TOKEN_COPIES = [
 ] as const;
 const rogEnginesPresent = ROG_ENGINE_TOKEN_COPIES.every(([, path]) => existsSync(path));
 
+// The portal (spec 12.12) follows the console's theme, accent and classic alike.
+const PORTAL_COPY = ["portal.html", join(UI_ROOT, "..", "internal", "server", "portal.html")] as const;
+const portalPresent = existsSync(PORTAL_COPY[1]);
+
 // Custom properties studio.html defines for itself inside the token scopes.
 // Anything else a copy declares must be a console token: the hard-coded mask
 // and overlay colours spec 12.2.3 allows live outside the token scopes.
 const STUDIO_LOCAL_TOKENS = new Set(["--font-sans", "--font-mono", "--shadow-lg", "--shadow-xl"]);
 
 type TokenScopes = Map<string, Map<string, string>>;
+
+interface TokenCopySpec {
+  label: string;
+  path: string;
+  /** The copy themes accents, so it must carry all 8 accent blocks. */
+  requireAccents?: boolean;
+  /** The copy themes classic palettes, so it must carry all 3. */
+  requireClassics?: boolean;
+  /** Custom properties the copy defines for itself inside token scopes. */
+  localTokens?: Set<string>;
+}
 
 function cssWithoutComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -213,15 +228,15 @@ function styleSource(file: string, raw: string): string {
 }
 
 // Canonical token scope of one selector (:root, .dark, [data-accent="x"],
-// [data-accent="x"].dark); undefined for anything else. A leading :root is
-// dropped so ".dark, :root .dark" reads as one scope, but rules written
-// against html (Gradio's own variables) are not token scopes.
+// [data-theme="x"], and their .dark variants); undefined for anything else. A
+// leading :root is dropped so ".dark, :root .dark" reads as one scope, but
+// rules written against html (Gradio's own variables) are not token scopes.
 function tokenScopeOf(selector: string): string | undefined {
   const s = selector.trim().replace(/^(\s*:root(?=[\s.]|$)\s*)+/, "");
   if (s === "") return ":root";
   if (s === ".dark") return ".dark";
-  const accent = /^\[data-accent="([a-z-]+)"\](\.dark)?$/.exec(s);
-  return accent ? `[data-accent="${accent[1]}"]${accent[2] ?? ""}` : undefined;
+  const scoped = /^\[data-(accent|theme)="([a-z-]+)"\](\.dark)?$/.exec(s);
+  return scoped ? `[data-${scoped[1]}="${scoped[2]}"]${scoped[3] ?? ""}` : undefined;
 }
 
 // Split on a separator that is outside quotes and parentheses.
@@ -315,6 +330,56 @@ function resolveVars(value: string, scopes: TokenScopes, scope: string, depth = 
   );
 }
 
+// Every token a copy declares must resolve to the value index.css shows in the
+// same scope, and a copy that themes a palette must carry all of it.
+function tokenCopyProblems(spec: TokenCopySpec, index: TokenScopes): string[] {
+  const copy = parseTokenScopes(cssWithoutComments(styleSource(spec.label, readFileSync(spec.path, "utf8"))));
+  const problems: string[] = [];
+  for (const scope of [":root", ".dark"]) {
+    if (!copy.has(scope)) problems.push(`${spec.label}: no ${scope} token block`);
+  }
+  // The default accent lives in :root/.dark, which every copy must have.
+  const required: [string, string][] = [
+    ...(spec.requireAccents
+      ? themes
+          .filter((theme) => theme.kind === "accent" && theme.value !== "default")
+          .map((theme) => ["accent", theme.value] as [string, string])
+      : []),
+    ...(spec.requireClassics
+      ? themes.filter((theme) => theme.kind === "classic").map((theme) => ["theme", theme.value] as [string, string])
+      : []),
+  ];
+  for (const [attr, value] of required) {
+    for (const scope of [`[data-${attr}="${value}"]`, `[data-${attr}="${value}"].dark`]) {
+      if (!copy.has(scope)) problems.push(`${spec.label}: theme ${value} has no ${scope} block`);
+    }
+  }
+  for (const [scope, tokens] of copy) {
+    const reference = index.get(scope);
+    if (!reference) {
+      problems.push(`${spec.label}: ${scope} is not a token scope in index.css`);
+      continue;
+    }
+    for (const [token, value] of tokens) {
+      const expected = reference.get(token);
+      if (expected === undefined) {
+        if (!spec.localTokens?.has(token)) {
+          problems.push(`${spec.label}: ${scope} declares ${token}, which index.css does not`);
+        }
+      } else if (
+        normalizeColor(resolveVars(value, copy, scope)) !==
+        normalizeColor(resolveVars(expected, index, scope))
+      ) {
+        problems.push(
+          `${spec.label}: ${scope} ${token} resolves to ${resolveVars(value, copy, scope).trim()}, ` +
+            `index.css to ${resolveVars(expected, index, scope).trim()}`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 describe("designTokens", () => {
   it("no svelte file outside KNOWN_VIOLATIONS uses palette colors or raw hex", () => {
     const offenders = scannedFiles.filter(
@@ -394,51 +459,29 @@ describe("designTokens", () => {
   });
 
   // Each copy declares only the tokens it consumes, but whatever it declares
-  // must resolve to the value the console shows, and a copy that themes
-  // accents must offer every accent theme (ui-redesign.md 12.10).
+  // must resolve to the value the console shows, and a copy that themes a
+  // palette must offer all of it (ui-redesign.md 12.10, 12.12).
   it.skipIf(!rogEnginesPresent)("TestDesignTokens_RogEnginesInSync", () => {
     const index = parseTokenScopes(cssWithoutComments(indexCss));
-    // The default accent lives in :root/.dark, which every copy must have.
-    const accents = themes
-      .filter((theme) => theme.kind === "accent" && theme.value !== "default")
-      .map((theme) => theme.value);
-    const problems: string[] = [];
-    for (const [label, path] of ROG_ENGINE_TOKEN_COPIES) {
-      const copy = parseTokenScopes(cssWithoutComments(styleSource(label, readFileSync(path, "utf8"))));
-      for (const scope of [":root", ".dark"]) {
-        if (!copy.has(scope)) problems.push(`${label}: no ${scope} token block`);
-      }
-      if (accents.some((value) => copy.has(`[data-accent="${value}"]`))) {
-        for (const value of accents) {
-          for (const scope of [`[data-accent="${value}"]`, `[data-accent="${value}"].dark`]) {
-            if (!copy.has(scope)) problems.push(`${label}: accent theme ${value} has no ${scope} block`);
-          }
-        }
-      }
-      for (const [scope, tokens] of copy) {
-        const reference = index.get(scope);
-        if (!reference) {
-          problems.push(`${label}: ${scope} is not a token scope in index.css`);
-          continue;
-        }
-        for (const [token, value] of tokens) {
-          const expected = reference.get(token);
-          if (expected === undefined) {
-            if (!STUDIO_LOCAL_TOKENS.has(token)) {
-              problems.push(`${label}: ${scope} declares ${token}, which index.css does not`);
-            }
-          } else if (
-            normalizeColor(resolveVars(value, copy, scope)) !==
-            normalizeColor(resolveVars(expected, index, scope))
-          ) {
-            problems.push(
-              `${label}: ${scope} ${token} resolves to ${resolveVars(value, copy, scope).trim()}, ` +
-                `index.css to ${resolveVars(expected, index, scope).trim()}`,
-            );
-          }
-        }
-      }
-    }
+    const specs: TokenCopySpec[] = [
+      {
+        label: ROG_ENGINE_TOKEN_COPIES[0][0],
+        path: ROG_ENGINE_TOKEN_COPIES[0][1],
+        requireAccents: true,
+        localTokens: STUDIO_LOCAL_TOKENS,
+      },
+      { label: ROG_ENGINE_TOKEN_COPIES[1][0], path: ROG_ENGINE_TOKEN_COPIES[1][1] },
+    ];
+    const problems = specs.flatMap((spec) => tokenCopyProblems(spec, index));
     expect(problems, "Token copies out of sync with index.css:\n" + problems.join("\n")).toEqual([]);
+  });
+
+  it.skipIf(!portalPresent)("TestDesignTokens_PortalInSync", () => {
+    const index = parseTokenScopes(cssWithoutComments(indexCss));
+    const problems = tokenCopyProblems(
+      { label: PORTAL_COPY[0], path: PORTAL_COPY[1], requireAccents: true, requireClassics: true },
+      index,
+    );
+    expect(problems, "Portal tokens out of sync with index.css:\n" + problems.join("\n")).toEqual([]);
   });
 });
