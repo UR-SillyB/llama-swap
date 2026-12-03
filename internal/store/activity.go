@@ -191,6 +191,13 @@ type ActivityStats struct {
 	P50TokensPerSecond float64 `json:"p50_tokens_per_second"`
 	P95TokensPerSecond float64 `json:"p95_tokens_per_second"`
 	P50TtftMs          float64 `json:"p50_ttft_ms"`
+	// WindowTokensPerSecond is the aggregate decode throughput of the last
+	// WindowSeconds of the query's range: output tokens all matching requests
+	// produced inside that window, divided by the time they spent decoding
+	// there (the union of their intervals). Unlike the per-stream averages
+	// above it grows with concurrency; idle gaps do not dilute it.
+	WindowSeconds         int     `json:"window_seconds"`
+	WindowTokensPerSecond float64 `json:"window_tokens_per_second"`
 	// EstimatedRequests counts rows whose speeds llama-swap derived from
 	// wall-clock timing because the upstream reported none.
 	EstimatedRequests   int            `json:"estimated_requests"`

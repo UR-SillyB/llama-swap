@@ -28,6 +28,10 @@
   const hasSpeed = $derived((stats?.p50_tokens_per_second ?? 0) > 0);
   const hasTTFT = $derived((stats?.p50_ttft_ms ?? 0) > 0);
 
+  function windowLabel(seconds: number): string {
+    return seconds >= 60 && seconds % 60 === 0 ? `${seconds / 60} 分钟` : `${seconds} 秒`;
+  }
+
   // The error-rate tile is clickable (5.5: it switches the page to
   // status=error); its tone tracks how bad the rate is.
   const errorTone = $derived(errorRate >= 5 ? "destructive" : errorRate > 0 ? "warning" : "success");
@@ -83,6 +87,12 @@
           · 累计输出 {compact.format(stats?.total_output_tokens ?? 0)} tokens
         {:else}
           等待产生流式输出 · 累计输出 {compact.format(stats?.total_output_tokens ?? 0)} tokens
+        {/if}
+        {#if stats?.window_seconds}
+          <br />
+          <span title="近一分钟内各请求的输出 Token 合计 ÷ 它们实际解码时间的并集；并发请求会累加，空闲时间不计入">
+            并发解码 {(stats?.window_tokens_per_second ?? 0).toFixed(1)} tok/s（近 {windowLabel(stats.window_seconds)}）
+          </span>
         {/if}
       {/snippet}
     </StatCard>

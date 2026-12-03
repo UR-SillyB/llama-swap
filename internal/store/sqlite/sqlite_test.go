@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"math"
 	"path/filepath"
 	"testing"
 	"time"
@@ -379,6 +380,69 @@ func TestStore_ActivityStatsWeightedRates(t *testing.T) {
 	}
 	if stats.P95TokensPerSecond <= stats.P50TokensPerSecond {
 		t.Fatalf("p95 %v should exceed p50 %v", stats.P95TokensPerSecond, stats.P50TokensPerSecond)
+	}
+}
+
+func TestStore_ActivityStatsWindowThroughput(t *testing.T) {
+	ctx := context.Background()
+	st, err := New("", "")
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer st.Close()
+
+	// Whole seconds: rows store ts_created with second precision.
+	now := time.Now().Truncate(time.Second)
+	entries := []store.ActivityLogEntry{
+		// 100 tokens at 50 tok/s: a 2 s decode interval ending 10 s ago, fully
+		// inside the last minute.
+		{
+			Timestamp:  now.Add(-20 * time.Second),
+			Model:      "m",
+			DurationMs: 10000,
+			Tokens:     store.TokenMetrics{OutputTokens: 100, TokensPerSecond: 50},
+		},
+		// 600 tokens at 20 tok/s: a 30 s decode interval ending 20 s ago, also
+		// inside the last minute.
+		{
+			Timestamp:  now.Add(-120 * time.Second),
+			Model:      "m",
+			DurationMs: 100000,
+			Tokens:     store.TokenMetrics{OutputTokens: 600, TokensPerSecond: 20},
+		},
+	}
+	for _, entry := range entries {
+		if _, err := st.Activity().Insert(ctx, entry); err != nil {
+			t.Fatalf("InsertActivity: %v", err)
+		}
+	}
+
+	stats, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{})
+	if err != nil {
+		t.Fatalf("ActivityStats: %v", err)
+	}
+	if stats.WindowSeconds != 60 {
+		t.Fatalf("window = %d s, want 60", stats.WindowSeconds)
+	}
+	// 700 tokens over 32 s of decoding (2 s + 30 s, disjoint). Concurrency
+	// would add tokens without adding time, which is the point of this rate.
+	if want := 700.0 / 32.0; math.Abs(stats.WindowTokensPerSecond-want) > 0.01 {
+		t.Fatalf("window throughput = %v, want ~%v", stats.WindowTokensPerSecond, want)
+	}
+	if stats.P50TokensPerSecond < 20 || stats.P50TokensPerSecond > 50 {
+		t.Fatalf("p50 = %v, want a per-stream value between 20 and 50", stats.P50TokensPerSecond)
+	}
+
+	// A historical range anchors the window at its end: 400 of the 600 tokens
+	// fall inside 20 s of decode, the 2 s response ends after the anchor.
+	historical, err := st.Activity().Stats(ctx, store.ActivityStatsQuery{
+		ActivityFilter: store.ActivityFilter{End: now.Add(-30 * time.Second)},
+	})
+	if err != nil {
+		t.Fatalf("historical ActivityStats: %v", err)
+	}
+	if want := 400.0 / 20.0; math.Abs(historical.WindowTokensPerSecond-want) > 0.01 {
+		t.Fatalf("historical window throughput = %v, want ~%v", historical.WindowTokensPerSecond, want)
 	}
 }
 

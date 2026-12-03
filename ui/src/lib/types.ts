@@ -253,6 +253,9 @@ export interface ActivityStatsData {
   p50_tokens_per_second?: number;
   p95_tokens_per_second?: number;
   p50_ttft_ms?: number;
+  /** aggregate decode throughput of the last window_seconds (concurrency adds up) */
+  window_seconds?: number;
+  window_tokens_per_second?: number;
   /** rows whose speed llama-swap estimated because the upstream reported none */
   estimated_requests?: number;
   prompt_histogram: HistogramData | null;

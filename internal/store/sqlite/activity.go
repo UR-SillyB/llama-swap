@@ -152,6 +152,9 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 	}, nil
 }
 
+// decodeWindow is the span the dashboard's aggregate throughput covers.
+const decodeWindow = time.Minute
+
 func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStatsQuery) (store.ActivityStats, error) {
 	where, args := activityWhere(query.ActivityFilter)
 	row := r.db.QueryRowContext(ctx, `
@@ -180,7 +183,7 @@ func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStat
 		return store.ActivityStats{}, fmt.Errorf("activity stats: %w", err)
 	}
 
-	sample, err := r.speedValues(ctx, where, args)
+	sample, err := r.speedValues(ctx, where, args, statsAnchor(query.ActivityFilter))
 	if err != nil {
 		return store.ActivityStats{}, err
 	}
@@ -197,7 +200,20 @@ func (r *activityRepository) Stats(ctx context.Context, query store.ActivityStat
 	stats.PromptHistogram = store.NewHistogram(sample.prompt)
 	stats.GenerationHistogram = store.NewHistogram(sample.gen)
 	stats.TtftHistogram = store.NewHistogram(sample.ttft)
+	stats.WindowSeconds = int(decodeWindow / time.Second)
+	if windowTokens, windowActive := mergedDecodeRate(sample.windowSpans); windowActive > 0 {
+		stats.WindowTokensPerSecond = windowTokens / windowActive
+	}
 	return stats, nil
+}
+
+// statsAnchor ends the aggregate window: the filter's upper bound for a
+// historical range, otherwise now.
+func statsAnchor(filter store.ActivityFilter) time.Time {
+	if !filter.End.IsZero() {
+		return filter.End
+	}
+	return time.Now()
 }
 
 // weightedRate returns total tokens per total seconds, where each row
@@ -237,11 +253,22 @@ type speedSample struct {
 	gen            []float64 // decode rate per row
 	genTokens      []int     // output tokens, parallel to gen
 	ttft           []float64
+	// windowSpans are the decode intervals of recent rows, clipped to the
+	// throughput window; their union is the denominator of the aggregate rate.
+	windowSpans []decodeSpan
+}
+
+// decodeSpan is the part of one request's decode interval inside the window,
+// with the output tokens it produced there.
+type decodeSpan struct {
+	start  time.Time
+	end    time.Time
+	tokens float64
 }
 
 // speedValues reads speed and TTFT histogram source columns in a single scan.
 // Non-positive values mean the metric was not reported and are excluded per column.
-func (r *activityRepository) speedValues(ctx context.Context, where string, args []any) (speedSample, error) {
+func (r *activityRepository) speedValues(ctx context.Context, where string, args []any, anchor time.Time) (speedSample, error) {
 	var sample speedSample
 	filter := where
 	if filter == "" {
@@ -250,17 +277,18 @@ func (r *activityRepository) speedValues(ctx context.Context, where string, args
 		filter += ` AND (prompt_per_second > 0 OR tokens_per_second > 0 OR ttft_ms > 0)`
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT prompt_per_second, tokens_per_second, ttft_ms, input_tokens, cache_tokens, output_tokens
+		`SELECT prompt_per_second, tokens_per_second, ttft_ms, input_tokens, cache_tokens, output_tokens, ts_created, duration_ms
 		FROM activity`+filter, args...)
 	if err != nil {
 		return sample, fmt.Errorf("activity histogram: %w", err)
 	}
 	defer rows.Close()
 
+	windowStart := anchor.Add(-decodeWindow)
 	for rows.Next() {
 		var promptValue, genValue float64
-		var ttftValue, inputValue, cacheValue, outputValue int
-		if err := rows.Scan(&promptValue, &genValue, &ttftValue, &inputValue, &cacheValue, &outputValue); err != nil {
+		var ttftValue, inputValue, cacheValue, outputValue, createdValue, durationValue int
+		if err := rows.Scan(&promptValue, &genValue, &ttftValue, &inputValue, &cacheValue, &outputValue, &createdValue, &durationValue); err != nil {
 			return sample, fmt.Errorf("activity histogram row: %w", err)
 		}
 		if promptValue > 0 {
@@ -270,12 +298,66 @@ func (r *activityRepository) speedValues(ctx context.Context, where string, args
 		if genValue > 0 {
 			sample.gen = append(sample.gen, genValue)
 			sample.genTokens = append(sample.genTokens, outputValue)
+			if span, ok := decodeSpanInWindow(createdValue, durationValue, outputValue, genValue, windowStart, anchor); ok {
+				sample.windowSpans = append(sample.windowSpans, span)
+			}
 		}
 		if ttftValue > 0 {
 			sample.ttft = append(sample.ttft, float64(ttftValue))
 		}
 	}
 	return sample, rows.Err()
+}
+
+// decodeSpanInWindow attributes a request's output tokens and decode interval
+// to the part overlapping [windowStart, anchor]. The interval is reconstructed
+// from the measured rate instead of duration_ms, which also covers queueing and
+// prefill.
+func decodeSpanInWindow(createdUnix, durationMs, outputTokens int, rate float64, windowStart, anchor time.Time) (decodeSpan, bool) {
+	if outputTokens <= 0 || rate <= 0 {
+		return decodeSpan{}, false
+	}
+	decodeSeconds := float64(outputTokens) / rate
+	end := time.Unix(int64(createdUnix), 0).Add(time.Duration(durationMs) * time.Millisecond)
+	start := end.Add(-time.Duration(decodeSeconds * float64(time.Second)))
+	if start.Before(windowStart) {
+		start = windowStart
+	}
+	if end.After(anchor) {
+		end = anchor
+	}
+	if !end.After(start) {
+		return decodeSpan{}, false
+	}
+	overlap := end.Sub(start).Seconds()
+	return decodeSpan{start: start, end: end, tokens: float64(outputTokens) * overlap / decodeSeconds}, true
+}
+
+// mergedDecodeRate returns the token total of spans over the length of their
+// union: concurrent requests add tokens without adding time, and idle gaps
+// never dilute the rate.
+func mergedDecodeRate(spans []decodeSpan) (tokens, active float64) {
+	if len(spans) == 0 {
+		return 0, 0
+	}
+	sorted := append([]decodeSpan(nil), spans...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].start.Before(sorted[j].start) })
+	for _, span := range sorted {
+		tokens += span.tokens
+	}
+	currentStart, currentEnd := sorted[0].start, sorted[0].end
+	for _, span := range sorted[1:] {
+		if span.start.After(currentEnd) {
+			active += currentEnd.Sub(currentStart).Seconds()
+			currentStart, currentEnd = span.start, span.end
+			continue
+		}
+		if span.end.After(currentEnd) {
+			currentEnd = span.end
+		}
+	}
+	active += currentEnd.Sub(currentStart).Seconds()
+	return tokens, active
 }
 
 func (r *activityRepository) Prune(ctx context.Context, maxRows int) error {
