@@ -2,6 +2,7 @@
   import { playgroundModels, selectorModels } from "../../stores/api";
   import { persistentStore } from "../../stores/persistent";
   import { streamChatCompletion } from "../../lib/chatApi";
+  import { randomUUID } from "../../lib/randomUUID";
   import { Button } from "$lib/components/ui/button/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
   import { Textarea } from "$lib/components/ui/textarea/index.js";
@@ -61,10 +62,7 @@
   let canRun = $derived(!isRunning && $testListStore.length > 0 && $promptStore.trim() !== "");
 
   function newId(): string {
-    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-      return crypto.randomUUID();
-    }
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return randomUUID();
   }
 
   function addModel(modelId: string) {

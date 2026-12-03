@@ -1,6 +1,7 @@
 import { untrack } from "svelte";
 import { get } from "svelte/store";
 import type { ChatHistory } from "../../stores/chatHistory";
+import { randomUUID } from "../randomUUID";
 import { getTextContent, type ChatMessage } from "../types";
 
 const SAVE_INTERVAL_MS = 2000;
@@ -18,8 +19,8 @@ export interface ConversationOptions<S extends object> {
 }
 
 function newId(): string {
-  // crypto.randomUUID needs a secure context; llama-swap is often on plain http.
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  // The browser UUID API needs a secure context; llama-swap runs on plain http.
+  return randomUUID();
 }
 
 export function conversationTitle(messages: ChatMessage[]): string {

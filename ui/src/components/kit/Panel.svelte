@@ -3,6 +3,7 @@
 	import { ChevronDown } from "@lucide/svelte";
 	import { Card } from "$lib/components/ui/card/index.js";
 	import * as Tooltip from "$lib/components/ui/tooltip/index.js";
+	import { randomUUID } from "$lib/randomUUID";
 	import { cn } from "$lib/utils.js";
 
 	interface Props {
@@ -33,7 +34,7 @@
 		children,
 	}: Props = $props();
 
-	const bodyId = `panel-body-${crypto.randomUUID()}`;
+	const bodyId = `panel-body-${randomUUID()}`;
 
 	// Restore the persisted state once at init; afterwards `open` follows the
 	// (optionally bound) prop and the effect below writes changes back.
