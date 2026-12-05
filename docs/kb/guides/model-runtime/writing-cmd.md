@@ -4,7 +4,7 @@ summary: Minimal model config using cmd and ${PORT}, plus proxy, checkEndpoint l
 category: guides
 tags: [cmd, port, proxy, model-id, check-endpoint, health-check, loading-progress, tools, tool-calling, jinja, llama-server, minimal, configuration, getting-started, docker, container]
 config_keys: [models.*.cmd, models.*.proxy, models.*.checkEndpoint, models.*.env, startPort, healthCheckTimeout]
-updated: 2026-11-04
+updated: 2026-12-06
 ---
 
 # Writing the `cmd` for a model
@@ -109,7 +109,11 @@ the health check with a non-200 status and a JSON body like this:
   falls in this group.
 
 The Models page and the model's detail page show the percentage, a progress
-bar and the message while the model starts.
+bar and the message while the model starts. With `sendLoadingState: true`, the
+chat loading stream also shows the same percentage and detailed message (for
+example, `12/28` tensors) as a Chinese progress update in its reasoning field.
+For Basalt, llama-swap also shows loaded weight size in GiB when the upstream
+`/v1/status` endpoint reports it.
 
 Each time the reported `progress` value changes, llama-swap restarts the
 `healthCheckTimeout` countdown. The timeout then limits how long a load may go
