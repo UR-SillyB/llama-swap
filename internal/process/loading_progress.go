@@ -1,8 +1,13 @@
 package process
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/event"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
@@ -17,14 +22,13 @@ const maxLoadingMessageLen = 1024
 // not one.
 const maxProgressBodyLen = 64 * 1024
 
-// LoadingProgress is what an upstream reported about its own startup in the
-// body of a not-yet-ready health check response.
+// LoadingProgress is what an upstream reported about its own startup.
 type LoadingProgress struct {
-	// Progress is the fraction loaded, from 0 to 1. Nil when the upstream
-	// sent only a message.
+	// Progress is the fraction loaded, from 0 to 1, when reported.
 	Progress *float64
-	// Message describes the current loading step. Empty when the upstream
-	// sent only a progress value.
+	// LoadedGiB is the amount of weights the upstream has loaded, when reported.
+	LoadedGiB *float64
+	// Message describes the current loading step, when reported.
 	Message string
 }
 
@@ -32,40 +36,37 @@ func (lp *LoadingProgress) equal(o *LoadingProgress) bool {
 	if lp == nil || o == nil {
 		return lp == o
 	}
-	if lp.Message != o.Message || (lp.Progress == nil) != (o.Progress == nil) {
+	if lp.Message != o.Message || (lp.Progress == nil) != (o.Progress == nil) || (lp.LoadedGiB == nil) != (o.LoadedGiB == nil) {
 		return false
 	}
-	return lp.Progress == nil || *lp.Progress == *o.Progress
+	return (lp.Progress == nil || *lp.Progress == *o.Progress) && (lp.LoadedGiB == nil || *lp.LoadedGiB == *o.LoadedGiB)
 }
 
 type healthPayload struct {
-	Status   string   `json:"status"`
-	Loaded   *bool    `json:"loaded"`
-	Loading  *bool    `json:"loading"`
-	Progress *float64 `json:"progress"`
-	Percent  *float64 `json:"percent"`
-	Message  *string  `json:"message"`
+	Status   string          `json:"status"`
+	Loaded   *bool           `json:"loaded"`
+	Loading  *bool           `json:"loading"`
+	Progress *float64        `json:"progress"`
+	Percent  *float64        `json:"percent"`
+	Message  *string         `json:"message"`
+	Service  json.RawMessage `json:"service"`
+	Model    json.RawMessage `json:"model"`
 }
 
-func parseHealthPayload(body []byte) (healthPayload, bool) {
+func parseHealthPayload(body []byte) healthPayload {
 	if len(body) == 0 || len(body) > maxProgressBodyLen {
-		return healthPayload{}, false
+		return healthPayload{}
 	}
 	var raw healthPayload
 	if err := json.Unmarshal(body, &raw); err != nil {
-		return healthPayload{}, false
+		return healthPayload{}
 	}
-	return raw, true
+	return raw
 }
 
-// healthStillLoading reports whether an HTTP 200 health body explicitly
-// indicates the upstream is still loading (e.g. Basalt returning HTTP 200 with
-// {"loaded": false, "loading": true} before weights finish loading).
-func healthStillLoading(body []byte) bool {
-	raw, ok := parseHealthPayload(body)
-	if !ok {
-		return false
-	}
+// stillLoading reports whether an HTTP 200 response explicitly indicates the
+// upstream is not ready, as Basalt does while loading weights.
+func (raw healthPayload) stillLoading() bool {
 	if raw.Loaded != nil && !*raw.Loaded {
 		return true
 	}
@@ -75,16 +76,9 @@ func healthStillLoading(body []byte) bool {
 	return strings.EqualFold(strings.TrimSpace(raw.Status), "loading")
 }
 
-// parseLoadingProgress reads loading progress from a health check body shaped
-// like {"progress": 0.42, "message": "loading tensors"} or Basalt's
-// {"loading": true, "percent": 42}. Both fields are optional, but a body with
-// neither, or one that is not a JSON object, is not a progress report.
-func parseLoadingProgress(body []byte) (LoadingProgress, bool) {
-	raw, ok := parseHealthPayload(body)
-	if !ok {
-		return LoadingProgress{}, false
-	}
-
+// loadingProgress interprets the health check's fractional progress or
+// Basalt's whole percent, along with any loading message.
+func (raw healthPayload) loadingProgress() (LoadingProgress, bool) {
 	var lp LoadingProgress
 	if raw.Progress != nil {
 		v := min(max(*raw.Progress, 0), 1)
@@ -102,6 +96,59 @@ func parseLoadingProgress(body []byte) (LoadingProgress, bool) {
 		return LoadingProgress{}, false
 	}
 	return lp, true
+}
+
+type basaltWeightLoad struct {
+	Kind    string   `json:"kind"`
+	GiB     *float64 `json:"gib"`
+	Percent *float64 `json:"percent"`
+}
+
+// basaltLoad reads the loaded weight size from Basalt's status API. Health
+// provides the percentage but leaves out the size. Keep this lookup short so a
+// slow or protected status endpoint does not hold up the health checks.
+func (raw healthPayload) basaltLoad(ctx context.Context, transport http.RoundTripper, upstream *url.URL) *basaltWeightLoad {
+	if string(raw.Service) != `"basalt"` || raw.Loading == nil || !*raw.Loading {
+		return nil
+	}
+	var model string
+	if err := json.Unmarshal(raw.Model, &model); err != nil || model == "" {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, upstream.JoinPath("v1/status").String(), nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := transport.RoundTrip(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProgressBodyLen+1))
+	if err != nil || len(body) > maxProgressBodyLen {
+		return nil
+	}
+
+	var status struct {
+		Service string           `json:"service"`
+		Model   string           `json:"model"`
+		Loading bool             `json:"loading"`
+		Load    basaltWeightLoad `json:"load"`
+	}
+	if err := json.Unmarshal(body, &status); err != nil {
+		return nil
+	}
+	if status.Service != "basalt" || status.Model != model || !status.Loading ||
+		status.Load.Kind != "weights" || status.Load.GiB == nil || *status.Load.GiB < 0 {
+		return nil
+	}
+	return &status.Load
 }
 
 func truncateRunes(s string, n int) string {

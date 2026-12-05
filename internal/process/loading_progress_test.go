@@ -26,6 +26,7 @@ func TestProcessCommand_ParseLoadingProgress(t *testing.T) {
 	}{
 		{"progress and message", `{"progress":0.25,"message":"loading tensors"}`, LoadingProgress{Progress: f(0.25), Message: "loading tensors"}, true},
 		{"progress only", `{"progress":0}`, LoadingProgress{Progress: f(0)}, true},
+		{"unrelated model and service metadata", `{"loading":true,"progress":0.2,"model":{"id":"example"},"service":42}`, LoadingProgress{Progress: f(0.2), Message: "loading"}, true},
 		{"message only", `{"message":"  warming up  "}`, LoadingProgress{Message: "warming up"}, true},
 		{"progress clamped high", `{"progress":7}`, LoadingProgress{Progress: f(1)}, true},
 		{"progress clamped low", `{"progress":-1}`, LoadingProgress{Progress: f(0)}, true},
@@ -40,7 +41,7 @@ func TestProcessCommand_ParseLoadingProgress(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := parseLoadingProgress([]byte(tt.body))
+			got, ok := parseHealthPayload([]byte(tt.body)).loadingProgress()
 			if ok != tt.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tt.wantOK)
 			}
@@ -54,7 +55,7 @@ func TestProcessCommand_ParseLoadingProgress(t *testing.T) {
 func TestProcessCommand_ParseLoadingProgressTrimsMessage(t *testing.T) {
 	// Multi-byte characters check the cut lands on a character boundary.
 	long := strings.Repeat("é", maxLoadingMessageLen+10)
-	got, ok := parseLoadingProgress([]byte(fmt.Sprintf(`{"message":%q}`, long)))
+	got, ok := parseHealthPayload([]byte(fmt.Sprintf(`{"message":%q}`, long))).loadingProgress()
 	if !ok {
 		t.Fatal("expected a progress report")
 	}
@@ -220,7 +221,7 @@ func TestProcessCommand_HealthStillLoadingOn200(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := healthStillLoading([]byte(tt.body)); got != tt.want {
+			if got := parseHealthPayload([]byte(tt.body)).stillLoading(); got != tt.want {
 				t.Errorf("healthStillLoading(%s) = %v, want %v", tt.body, got, tt.want)
 			}
 		})
@@ -236,14 +237,26 @@ func TestProcessCommand_HTTP200LoadingStaysStarting(t *testing.T) {
 
 	var polls atomic.Int64
 	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := polls.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		if n <= 3 {
-			fmt.Fprintf(w, `{"status":"ok","loaded":false,"loading":true,"percent":%d}`, n*30)
-			return
+		switch r.URL.Path {
+		case "/health":
+			n := polls.Add(1)
+			if n <= 3 {
+				fmt.Fprintf(w, `{"service":"basalt","model":"test-model","status":"ok","loaded":false,"loading":true,"percent":%d}`, n*30)
+				return
+			}
+			fmt.Fprint(w, `{"service":"basalt","model":"test-model","status":"ok","loaded":true,"loading":false}`)
+		case "/v1/status":
+			n := polls.Load()
+			if n == 1 {
+				// An inaccessible status API must not suppress health progress.
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprintf(w, `{"service":"basalt","model":"test-model","loading":true,"load":{"kind":"weights","percent":%d,"gib":%.1f}}`, n*30, float64(n)*12.5)
+		default:
+			http.NotFound(w, r)
 		}
-		fmt.Fprint(w, `{"status":"ok","loaded":true,"loading":false,"percent":null}`)
 	}))
 	t.Cleanup(mock.Close)
 
@@ -263,6 +276,7 @@ func TestProcessCommand_HTTP200LoadingStaysStarting(t *testing.T) {
 	defer cancel()
 
 	var sawProgress atomic.Bool
+	var sawWeightSize atomic.Bool
 	stopWatch := make(chan struct{})
 	defer close(stopWatch)
 	go func() {
@@ -273,6 +287,9 @@ func TestProcessCommand_HTTP200LoadingStaysStarting(t *testing.T) {
 			case <-time.After(testPollInterval):
 				if st := p.Status(); st.State == StateStarting && st.Loading != nil && st.Loading.Progress != nil {
 					sawProgress.Store(true)
+					if st.Loading.LoadedGiB != nil && *st.Loading.LoadedGiB == 25 && *st.Loading.Progress == 0.6 {
+						sawWeightSize.Store(true)
+					}
 				}
 			}
 		}
@@ -290,6 +307,9 @@ func TestProcessCommand_HTTP200LoadingStaysStarting(t *testing.T) {
 	}
 	if !sawProgress.Load() {
 		t.Error("Status() never carried loading progress while waiting on HTTP 200 loading")
+	}
+	if !sawWeightSize.Load() {
+		t.Error("Status() never carried the 25 GiB loaded at 60% from Basalt's status API")
 	}
 	if st := p.Status(); st.Loading != nil {
 		t.Errorf("Loading = %+v after ready, want nil", st.Loading)
