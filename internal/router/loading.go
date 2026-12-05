@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/mostlygeek/llama-swap/internal/process"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
 )
 
@@ -28,13 +30,14 @@ func isLoadingPath(path string) bool {
 }
 
 type loadingWriter struct {
-	hasWritten bool
-	writer     http.ResponseWriter
-	req        *http.Request
-	ctx        context.Context
-	logger     *logmon.Monitor
-	modelName  string
-	startTime  time.Time
+	hasWritten   bool
+	writer       http.ResponseWriter
+	req          *http.Request
+	ctx          context.Context
+	logger       *logmon.Monitor
+	modelName    string
+	modelProcess process.Process
+	startTime    time.Time
 
 	pendingMu     sync.Mutex
 	pendingUpdate string
@@ -57,13 +60,14 @@ type loadingWriter struct {
 	charPerSecond float64
 }
 
-func newLoadingWriter(logger *logmon.Monitor, modelName string, w http.ResponseWriter, req *http.Request) *loadingWriter {
+func newLoadingWriter(logger *logmon.Monitor, modelName string, w http.ResponseWriter, req *http.Request, modelProcess process.Process) *loadingWriter {
 	s := &loadingWriter{
 		writer:        w,
 		req:           req,
 		ctx:           req.Context(),
 		logger:        logger,
 		modelName:     modelName,
+		modelProcess:  modelProcess,
 		startTime:     time.Now(),
 		tickDuration:  750 * time.Millisecond,
 		charPerSecond: 75,
@@ -75,7 +79,7 @@ func newLoadingWriter(logger *logmon.Monitor, modelName string, w http.ResponseW
 	s.Header().Set("Connection", "keep-alive")
 	s.WriteHeader(http.StatusOK)
 	s.sendLine("━━━━━")
-	s.sendLine(fmt.Sprintf("llama-swap loading model: %s", modelName))
+	s.sendLine(fmt.Sprintf("llama-swap 正在加载模型：%s", modelName))
 	return s
 }
 
@@ -83,6 +87,77 @@ func (s *loadingWriter) setUpdate(msg string) {
 	s.pendingMu.Lock()
 	s.pendingUpdate = msg
 	s.pendingMu.Unlock()
+}
+
+// loadingUpdate reads the same upstream progress snapshots used by the model
+// status UI. In particular, Message can carry concrete amounts or stages such
+// as "loading tensors 12/28", so keep that detail alongside the percentage.
+func (s *loadingWriter) loadingUpdate() string {
+	if s.modelProcess == nil {
+		return ""
+	}
+	status := s.modelProcess.Status()
+	if status.State != process.StateStarting {
+		return ""
+	}
+	return formatLoadingProgress(status.Loading)
+}
+
+func formatLoadingProgress(loading *process.LoadingProgress) string {
+	if loading == nil {
+		return ""
+	}
+
+	detail := localizeLoadingMessage(loading.Message)
+	if loading.Progress == nil && loading.LoadedGiB == nil && detail == "" {
+		return ""
+	}
+
+	text := "模型加载中"
+	if loading.Progress != nil {
+		progress := min(max(*loading.Progress, 0), 1)
+		percent := int(math.Round(progress * 100))
+		if progress < 1 {
+			percent = min(percent, 99)
+		}
+		const barWidth = 20
+		filled := percent * barWidth / 100
+		text = fmt.Sprintf("加载进度：[%s%s] %d%%", strings.Repeat("█", filled), strings.Repeat("░", barWidth-filled), percent)
+	}
+	if loading.LoadedGiB != nil {
+		text += fmt.Sprintf("，已加载 %.1f GiB", *loading.LoadedGiB)
+	}
+	if detail != "" && detail != "正在加载" {
+		text += fmt.Sprintf("；上游状态：%s", detail)
+	}
+	return text
+}
+
+// localizeLoadingMessage translates common upstream status prefixes while
+// preserving the remainder verbatim, including loaded/total amounts and stages.
+func localizeLoadingMessage(message string) string {
+	message = strings.TrimSpace(message)
+	lower := strings.ToLower(message)
+	translations := []struct {
+		prefix string
+		text   string
+	}{
+		{"loading tensors", "正在加载张量"},
+		{"loading weights", "正在加载权重"},
+		{"loading model", "正在加载模型"},
+		{"warming up", "正在预热"},
+		{"loading", "正在加载"},
+	}
+	for _, translation := range translations {
+		if !strings.HasPrefix(lower, translation.prefix) {
+			continue
+		}
+		remainder := message[len(translation.prefix):]
+		if remainder == "" || strings.ContainsRune(" ,:;", rune(remainder[0])) {
+			return translation.text + remainder
+		}
+	}
+	return message
 }
 
 func (s *loadingWriter) start(ctx context.Context) {
@@ -96,7 +171,7 @@ func (s *loadingWriter) start(ctx context.Context) {
 		}
 		duration := time.Since(s.startTime)
 		s.sendData("\n")
-		s.sendLine(fmt.Sprintf("Done! (%.2fs)", duration.Seconds()))
+		s.sendLine(fmt.Sprintf("加载完成！耗时 %.2f 秒", duration.Seconds()))
 		s.sendLine("━━━━━")
 		s.sendLine(" ")
 	}()
@@ -118,6 +193,7 @@ func (s *loadingWriter) start(ctx context.Context) {
 		close(s.loopStarted)
 	}
 
+	lastLoadingUpdate := ""
 	for {
 		select {
 		case <-ctx.Done():
@@ -127,6 +203,14 @@ func (s *loadingWriter) start(ctx context.Context) {
 			update := s.pendingUpdate
 			s.pendingUpdate = ""
 			s.pendingMu.Unlock()
+
+			if update == "" {
+				loadingUpdate := s.loadingUpdate()
+				if loadingUpdate != "" && loadingUpdate != lastLoadingUpdate {
+					update = loadingUpdate
+					lastLoadingUpdate = loadingUpdate
+				}
+			}
 
 			if update != "" {
 				s.sendData("\n")
@@ -180,11 +264,12 @@ func (s *loadingWriter) sendInline(text string) {
 			end = len(runes)
 		}
 		chunk := string(runes[i:end])
+		chunkLen := end - i
 		s.sendData(chunk)
 		i = end
 
 		if i < len(runes) && s.charPerSecond > 0 {
-			time.Sleep(time.Duration(float64(time.Second) * float64(len(chunk)) / s.charPerSecond))
+			time.Sleep(time.Duration(float64(time.Second) * float64(chunkLen) / s.charPerSecond))
 		}
 	}
 }

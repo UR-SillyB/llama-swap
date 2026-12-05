@@ -708,10 +708,8 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	isModelReady := false
-	if p, ok := b.processes[data.ModelID]; ok {
-		isModelReady = p.State() == process.StateReady
-	}
+	modelProcess := b.processes[data.ModelID]
+	isModelReady := modelProcess != nil && modelProcess.State() == process.StateReady
 	shouldShowLoading := data.Streaming && data.SendLoadingState && isLoadingPath(req.URL.Path) && !isModelReady
 
 	var lw *loadingWriter
@@ -719,13 +717,13 @@ func (b *baseRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if shouldShowLoading {
 		var swapCtx context.Context
 		swapCtx, cancelLoad = context.WithCancel(req.Context())
-		lw = newLoadingWriter(b.logger, data.ModelID, w, req)
+		lw = newLoadingWriter(b.logger, data.ModelID, w, req, modelProcess)
 		go lw.start(swapCtx)
 		go func() {
 			for {
 				select {
 				case pos := <-hr.PositionCh:
-					lw.setUpdate(fmt.Sprintf("Queue position: #%d", pos))
+					lw.setUpdate(fmt.Sprintf("当前排队位置：第 %d 位", pos))
 				case <-swapCtx.Done():
 					return
 				}

@@ -58,6 +58,7 @@ type fakeProcess struct {
 
 	// upstream is reported by Status, standing in for detection.
 	upstream hint.Upstream
+	loading  *process.LoadingProgress
 
 	// ensureErr, when non-nil, makes EnsureReady fail with it, driving the
 	// dispatch-error path without needing a real process to die.
@@ -147,7 +148,13 @@ func (f *fakeProcess) State() process.ProcessState {
 func (f *fakeProcess) Status() process.Status {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return process.Status{State: f.state, ReadySince: f.readySince, Upstream: f.upstream}
+	return process.Status{State: f.state, ReadySince: f.readySince, Upstream: f.upstream, Loading: f.loading}
+}
+
+func (f *fakeProcess) setLoading(loading *process.LoadingProgress) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.loading = loading
 }
 
 func (f *fakeProcess) markReady() { f.setState(process.StateReady) }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mostlygeek/llama-swap/internal/logmon"
+	"github.com/mostlygeek/llama-swap/internal/process"
 	"github.com/mostlygeek/llama-swap/internal/swaputil"
 )
 
@@ -21,7 +22,7 @@ func TestLoadingWriter_SSEHeadersAndInitialMessage(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 
 	if ct := lw.Header().Get("Content-Type"); ct != "text/event-stream" {
 		t.Errorf("Content-Type: want text/event-stream, got %q", ct)
@@ -42,7 +43,7 @@ func TestLoadingWriter_SSEHeadersAndInitialMessage(t *testing.T) {
 	if !strings.Contains(content, "━━━━━\n") {
 		t.Errorf("missing separator in streamed content: %q", content)
 	}
-	if !strings.Contains(content, "llama-swap loading model: test-model\n") {
+	if !strings.Contains(content, "llama-swap 正在加载模型：test-model\n") {
 		t.Errorf("missing initial message in streamed content: %q", content)
 	}
 }
@@ -52,7 +53,7 @@ func TestLoadingWriter_WriteHeaderOnce(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.WriteHeader(http.StatusCreated)
 
 	if w.Code != http.StatusOK {
@@ -65,7 +66,7 @@ func TestLoadingWriter_WritePassthrough(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.Write([]byte("hello"))
 	lw.Flush()
 
@@ -84,7 +85,7 @@ func TestLoadingWriter_SendError(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	before := w.Body.Len()
 	lw.sendError(fmt.Errorf("upstream command exited prematurely"))
 	chunk := w.Body.String()[before:]
@@ -125,7 +126,7 @@ func TestLoadingWriter_SendErrorAfterReleaseIsDropped(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.release()
 
 	before := w.Body.Len()
@@ -140,7 +141,7 @@ func TestLoadingWriter_StartStopsOnCancel(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.tickDuration = 10 * time.Millisecond
 	lw.loopStarted = make(chan struct{})
 
@@ -155,8 +156,8 @@ func TestLoadingWriter_StartStopsOnCancel(t *testing.T) {
 	}
 
 	body := w.Body.String()
-	if !strings.Contains(body, "Done!") {
-		t.Errorf("expected Done! message, body: %s", body)
+	if !strings.Contains(body, "加载完成！") {
+		t.Errorf("expected Chinese completion message, body: %s", body)
 	}
 }
 
@@ -165,7 +166,7 @@ func TestLoadingWriter_StartShowsSetUpdate(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.tickDuration = 10 * time.Millisecond
 	lw.charPerSecond = 0
 	lw.loopStarted = make(chan struct{})
@@ -189,12 +190,116 @@ func TestLoadingWriter_StartShowsSetUpdate(t *testing.T) {
 	}
 }
 
+func TestLoadingWriter_FormatLoadingProgress(t *testing.T) {
+	tests := []struct {
+		name    string
+		loading *process.LoadingProgress
+		want    string
+	}{
+		{
+			name: "percentage and concrete amount",
+			loading: &process.LoadingProgress{
+				Progress: loadingProgressPtr(0.42),
+				Message:  "loading tensors 12/28",
+			},
+			want: "加载进度：[████████░░░░░░░░░░░░] 42%；上游状态：正在加载张量 12/28",
+		},
+		{
+			name: "Basalt percentage and weight size",
+			loading: &process.LoadingProgress{
+				Progress:  loadingProgressPtr(0.29),
+				LoadedGiB: loadingProgressPtr(12.5),
+				Message:   "loading",
+			},
+			want: "加载进度：[█████░░░░░░░░░░░░░░░] 29%，已加载 12.5 GiB",
+		},
+		{
+			name:    "weight size without percentage",
+			loading: &process.LoadingProgress{LoadedGiB: loadingProgressPtr(0), Message: "loading"},
+			want:    "模型加载中，已加载 0.0 GiB",
+		},
+		{
+			name:    "message without percentage",
+			loading: &process.LoadingProgress{Message: "warming up"},
+			want:    "模型加载中；上游状态：正在预热",
+		},
+		{
+			name:    "unknown detail is preserved",
+			loading: &process.LoadingProgress{Progress: loadingProgressPtr(0.5), Message: "已加载 6 GB / 12 GB"},
+			want:    "加载进度：[██████████░░░░░░░░░░] 50%；上游状态：已加载 6 GB / 12 GB",
+		},
+		{
+			name:    "progress is clamped",
+			loading: &process.LoadingProgress{Progress: loadingProgressPtr(2)},
+			want:    "加载进度：[████████████████████] 100%",
+		},
+		{
+			name:    "empty report",
+			loading: &process.LoadingProgress{},
+			want:    "",
+		},
+		{
+			name:    "no report",
+			loading: nil,
+			want:    "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := formatLoadingProgress(tt.loading); got != tt.want {
+				t.Errorf("formatLoadingProgress() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadingWriter_StartShowsLoadingProgress(t *testing.T) {
+	logger := logmon.NewWriter(io.Discard)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	modelProcess := newFakeProcess("test-model")
+	modelProcess.setState(process.StateStarting)
+	modelProcess.setLoading(&process.LoadingProgress{
+		Progress: loadingProgressPtr(0.42),
+		Message:  "loading tensors 12/28",
+	})
+
+	lw := newLoadingWriter(logger, "test-model", w, req, modelProcess)
+	lw.tickDuration = 10 * time.Millisecond
+	lw.charPerSecond = 0
+	lw.loopStarted = make(chan struct{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go lw.start(ctx)
+	<-lw.loopStarted
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	if !lw.waitForCompletion(time.Second) {
+		t.Fatal("waitForCompletion timed out")
+	}
+
+	content := extractStreamedContent(w.Body.String())
+	want := "加载进度：[████████░░░░░░░░░░░░] 42%；上游状态：正在加载张量 12/28"
+	if !strings.Contains(content, want) {
+		t.Errorf("expected upstream loading progress in output, got: %q", content)
+	}
+	if count := strings.Count(content, "加载进度："); count != 1 {
+		t.Errorf("unchanged progress was streamed %d times, want once; content: %q", count, content)
+	}
+}
+
+func loadingProgressPtr(value float64) *float64 {
+	return &value
+}
+
 func TestLoadingWriter_SendDataFormat(t *testing.T) {
 	logger := logmon.NewWriter(io.Discard)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.sendData("hello world")
 
 	body := w.Body.String()
@@ -211,7 +316,7 @@ func TestLoadingWriter_SendLine(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.charPerSecond = 0
 
 	// Capture only the content from this sendLine call
@@ -231,7 +336,7 @@ func TestLoadingWriter_FlushesPeriodicallyDuringStatusUpdates(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	lw.tickDuration = 10 * time.Millisecond
 	lw.charPerSecond = 0
 	lw.loopStarted = make(chan struct{})
@@ -260,7 +365,7 @@ func TestLoadingWriter_ReqStored(t *testing.T) {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
 
-	lw := newLoadingWriter(logger, "test-model", w, req)
+	lw := newLoadingWriter(logger, "test-model", w, req, nil)
 	if lw.req != req {
 		t.Fatal("req not stored")
 	}
