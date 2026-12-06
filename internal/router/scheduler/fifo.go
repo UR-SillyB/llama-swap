@@ -14,7 +14,7 @@ import (
 
 // defaultConcurrencyLimit caps simultaneous in-flight requests per model when
 // the model config leaves concurrencyLimit unset.
-const defaultConcurrencyLimit = 10
+const defaultConcurrencyLimit = 64
 
 // activeSwap tracks one in-flight swap and the callers waiting on it.
 type activeSwap struct {

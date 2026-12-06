@@ -10,7 +10,20 @@ updated: 2026-11-04
 # Routing capacity and request queues
 
 There is no `models.*.maxConcurrentRequests` setting. The real per-model key
-is `models.*.concurrencyLimit`, which limits active parallel requests.
+is `models.*.concurrencyLimit`, which limits active parallel requests. A model
+that leaves it unset accepts up to 64 requests at once; past that the extra
+requests are rejected with HTTP 429, not queued.
+
+```yaml
+models:
+  my-model:
+    cmd: llama-server --model my-model.gguf
+    concurrencyLimit: 4
+```
+
+Set it lower than 64 when the server itself queues, such as llama-server with
+a small `-np` (parallel slots): llama-swap would otherwise pass it 64 requests
+and the queue behind it grows out of sight.
 
 The router serializes model swaps and queues requests until the selected model
 is ready. Avoid using many simultaneous client retries as a capacity control:

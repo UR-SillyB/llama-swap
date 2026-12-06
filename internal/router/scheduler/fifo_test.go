@@ -845,24 +845,24 @@ func TestFIFO_ConcurrencyLimit_RejectsOverLimit(t *testing.T) {
 	}
 }
 
-// TestFIFO_ConcurrencyLimit_DefaultIsTen verifies that a model without an
-// explicit ConcurrencyLimit gets the default cap of 10.
-func TestFIFO_ConcurrencyLimit_DefaultIsTen(t *testing.T) {
+// TestFIFO_ConcurrencyLimit_DefaultIsSixtyFour verifies that a model without an
+// explicit ConcurrencyLimit gets the default cap of 64.
+func TestFIFO_ConcurrencyLimit_DefaultIsSixtyFour(t *testing.T) {
 	eff := newFakeEffects()
 	eff.states["a"] = process.StateReady
-	// nil models → every model gets defaultConcurrencyLimit (10).
+	// nil models → every model gets defaultConcurrencyLimit (64).
 	s := newFIFO(&stubPlanner{}, eff)
 
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 64; i++ {
 		r := req("a")
 		s.OnRequest(r)
 		assertAdmitted(t, r)
 	}
-	if got := eff.served("a"); got != 10 {
-		t.Fatalf("served(a)=%d want 10 (default limit)", got)
+	if got := eff.served("a"); got != 64 {
+		t.Fatalf("served(a)=%d want 64 (default limit)", got)
 	}
 
-	// 11th request is rejected.
+	// 65th request is rejected.
 	r := req("a")
 	s.OnRequest(r)
 	assertAdmission429(t, r)
