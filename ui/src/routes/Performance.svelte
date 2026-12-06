@@ -368,6 +368,7 @@
     memUsed: Points;
     memTotal: number | undefined;
     power: Points;
+    powerLimit: Points;
     temp: Points;
     memTemp: Points;
     fan: Points;
@@ -386,6 +387,7 @@
       memUsed: pts(dev.id, "gpu.mem.used"),
       memTotal: latest(pts(dev.id, "gpu.mem.total")),
       power: pts(dev.id, "gpu.power"),
+      powerLimit: pts(dev.id, "gpu.power.limit"),
       temp: pts(dev.id, "gpu.temp"),
       memTemp: pts(dev.id, "gpu.mem.temp"),
       fan: pts(dev.id, "gpu.fan"),
@@ -800,10 +802,16 @@
                 </div>
               {/if}
               {#if cols.power}
+                {@const power = gpuReadout(r, r.power)}
+                {@const limit = gpuReadout(r, r.powerLimit)}
                 <div class="cell">
                   <div class="readout">
                     <span class="cell-label">功耗</span>
-                    <span class="value">{fmtNum(gpuReadout(r, r.power))}<span class="unit">W</span></span>
+                    <span class="value"
+                      >{fmtNum(power)}{power !== undefined && limit !== undefined ? ` / ${fmtNum(limit)}` : ""}<span
+                        class="unit">W</span
+                      ></span
+                    >
                   </div>
                   <TimeChart
                     series={one(r.power)}

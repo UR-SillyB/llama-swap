@@ -36,11 +36,16 @@ var activitySortColumns = map[string]string{
 	"prompt":            "input_tokens",
 	"generated":         "output_tokens",
 	"drafted":           "draft_tokens",
-	"prompt_speed":      "prompt_per_second",
-	"gen_speed":         "tokens_per_second",
-	"ttft":              "ttft_ms",
-	"queue":             "queue_ms",
-	"duration":          "duration_ms",
+	// Computed sort keys: the per-round columns sort by the true ratio
+	// (count / rounds); rows without a reported round count (rounds <= 0)
+	// sort as 0, the same value the UI shows as a dash.
+	"draft_acc_per_round": "CASE WHEN draft_rounds > 0 THEN CAST(draft_acc_tokens AS REAL) / draft_rounds ELSE 0 END",
+	"draft_per_round":     "CASE WHEN draft_rounds > 0 THEN CAST(draft_tokens AS REAL) / draft_rounds ELSE 0 END",
+	"prompt_speed":        "prompt_per_second",
+	"gen_speed":           "tokens_per_second",
+	"ttft":                "ttft_ms",
+	"queue":               "queue_ms",
+	"duration":            "duration_ms",
 }
 
 func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLogEntry) (store.ActivityLogEntry, error) {
@@ -64,11 +69,11 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 	res, err := r.db.ExecContext(ctx, `
 		INSERT INTO activity (
 			ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
-			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
-			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load,
-			error_msg, metadata_json, task, route, peer_id, reasoning_tokens, capture_id,
-			speed_estimated
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		cache_tokens, draft_tokens, draft_acc_tokens, draft_rounds, input_tokens, output_tokens,
+		prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load,
+		error_msg, metadata_json, task, route, peer_id, reasoning_tokens, capture_id,
+		speed_estimated
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		entry.Timestamp.Unix(),
 		entry.Src,
 		entry.Model,
@@ -78,6 +83,7 @@ func (r *activityRepository) Insert(ctx context.Context, entry store.ActivityLog
 		entry.Tokens.CachedTokens,
 		entry.Tokens.DraftTokens,
 		entry.Tokens.DraftAccTokens,
+		entry.Tokens.DraftRounds,
 		entry.Tokens.InputTokens,
 		entry.Tokens.OutputTokens,
 		entry.Tokens.PromptPerSecond,
@@ -119,9 +125,9 @@ func (r *activityRepository) List(ctx context.Context, query store.ActivityQuery
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT
 			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
-			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
-			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
-			task, route, peer_id, reasoning_tokens, capture_id, speed_estimated
+		cache_tokens, draft_tokens, draft_acc_tokens, draft_rounds, input_tokens, output_tokens,
+		prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
+		task, route, peer_id, reasoning_tokens, capture_id, speed_estimated
 		FROM activity`+where+activityOrderBy(query)+`
 		LIMIT ? OFFSET ?`,
 		append(args, query.Limit, offset)...,
@@ -526,6 +532,7 @@ func scanActivity(scanner activityScanner) (store.ActivityLogEntry, error) {
 		&entry.Tokens.CachedTokens,
 		&entry.Tokens.DraftTokens,
 		&entry.Tokens.DraftAccTokens,
+		&entry.Tokens.DraftRounds,
 		&entry.Tokens.InputTokens,
 		&entry.Tokens.OutputTokens,
 		&entry.Tokens.PromptPerSecond,
@@ -584,7 +591,7 @@ func (r *activityRepository) Inspect(ctx context.Context, query store.ActivityIn
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT
 			id, ts_created, src, model_id, req_path, resp_content_type, resp_status_code,
-			cache_tokens, draft_tokens, draft_acc_tokens, input_tokens, output_tokens,
+			cache_tokens, draft_tokens, draft_acc_tokens, draft_rounds, input_tokens, output_tokens,
 			prompt_per_second, tokens_per_second, duration_ms, ttft_ms, queue_ms, cold_load, error_msg, metadata_json,
 			task, route, peer_id, reasoning_tokens, capture_id, speed_estimated
 		FROM activity`+where+`

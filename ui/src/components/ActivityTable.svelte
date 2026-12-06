@@ -53,7 +53,7 @@
   import RelativeTime from "./shell/RelativeTime.svelte";
   import { cn } from "$lib/utils.js";
   import { formatDuration } from "../lib/format";
-  import { buildActivityMarkdown, formatDrafted } from "../lib/activityExport";
+  import { buildActivityMarkdown, formatDrafted, formatPerRound } from "../lib/activityExport";
   import { elementToPngBlob } from "../lib/tableImage";
   import { formatBytes, liveElapsedMs, requestHeader, sessionID } from "../lib/inflight";
 
@@ -185,6 +185,8 @@
       { id: "prompt", label: "提示词", defaultVisible: true },
       { id: "generated", label: "已生成", defaultVisible: true },
       { id: "drafted", label: "草稿接受率", defaultVisible: false },
+      { id: "draft_acc_per_round", label: "每轮接受", defaultVisible: false },
+      { id: "draft_per_round", label: "每轮草稿", defaultVisible: false },
       { id: "prompt_speed", label: "预填充", defaultVisible: true },
       { id: "gen_speed", label: "解码", defaultVisible: true },
       { id: "ttft", label: "首字延迟", defaultVisible: true },
@@ -532,6 +534,32 @@
         header: () => renderComponent(HeaderLabel, { label: "草稿接受率", tooltip: "投机解码接受率（已接受/总提议）" }),
         cell: ({ row }) =>
           formatDrafted(row.original.tokens.draft_tokens, row.original.tokens.draft_acc_tokens),
+      },
+      {
+        id: "draft_acc_per_round",
+        accessorFn: (row) =>
+          row.tokens.draft_rounds > 0
+            ? row.tokens.draft_acc_tokens / row.tokens.draft_rounds
+            : -1,
+        header: () =>
+          renderComponent(HeaderLabel, {
+            label: "每轮接受",
+            tooltip: "投机解码每轮接受的草稿 Token 数（仅上报轮数的服务器有值）",
+          }),
+        cell: ({ row }) =>
+          formatPerRound(row.original.tokens.draft_acc_tokens, row.original.tokens.draft_rounds),
+      },
+      {
+        id: "draft_per_round",
+        accessorFn: (row) =>
+          row.tokens.draft_rounds > 0 ? row.tokens.draft_tokens / row.tokens.draft_rounds : -1,
+        header: () =>
+          renderComponent(HeaderLabel, {
+            label: "每轮草稿",
+            tooltip: "投机解码每轮起草的 Token 数（仅上报轮数的服务器有值）",
+          }),
+        cell: ({ row }) =>
+          formatPerRound(row.original.tokens.draft_tokens, row.original.tokens.draft_rounds),
       },
       {
         id: "prompt_speed",

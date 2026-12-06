@@ -154,16 +154,17 @@ const (
 	MetricDiskFree  = "disk.free"  // bytes, per DeviceDisk
 	MetricDiskUtil  = "disk.util"  // percent, per DeviceDisk
 
-	MetricGPUUtil     = "gpu.util"      // percent
-	MetricGPUMemUsed  = "gpu.mem.used"  // bytes of dedicated VRAM, or unified memory used by the GPU
-	MetricGPUMemTotal = "gpu.mem.total" // bytes
-	MetricGPUTemp     = "gpu.temp"      // celsius, core / edge
-	MetricGPUMemTemp  = "gpu.mem.temp"  // celsius, VRAM
-	MetricGPUFan      = "gpu.fan"       // percent of max speed
-	MetricGPUPower    = "gpu.power"     // watts
-	MetricGPUClockSM  = "gpu.clock.sm"  // MHz
-	MetricGPUClockMem = "gpu.clock.mem" // MHz
-	MetricGPUThrottle = "gpu.throttle"  // 0 or 1 (throttling active)
+	MetricGPUUtil       = "gpu.util"        // percent
+	MetricGPUMemUsed    = "gpu.mem.used"    // bytes of dedicated VRAM, or unified memory used by the GPU
+	MetricGPUMemTotal   = "gpu.mem.total"   // bytes
+	MetricGPUTemp       = "gpu.temp"        // celsius, core / edge
+	MetricGPUMemTemp    = "gpu.mem.temp"    // celsius, VRAM
+	MetricGPUFan        = "gpu.fan"         // percent of max speed
+	MetricGPUPower      = "gpu.power"       // watts
+	MetricGPUPowerLimit = "gpu.power.limit" // watts
+	MetricGPUClockSM    = "gpu.clock.sm"    // MHz
+	MetricGPUClockMem   = "gpu.clock.mem"   // MHz
+	MetricGPUThrottle   = "gpu.throttle"    // 0 or 1 (throttling active)
 )
 
 // NewMetric returns a Metric. The Controller sets its source to the
