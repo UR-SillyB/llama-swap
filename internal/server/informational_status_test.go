@@ -40,7 +40,7 @@ func TestProxy_ExpectContinueKeepsUpstreamStatus(t *testing.T) {
 		},
 		"inflightResponseWriter": func(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
 			tracker := newInflightTracker()
-			return &inflightResponseWriter{ResponseWriter: w, tracker: tracker, id: tracker.Add(r, func() {})}
+			return &inflightResponseWriter{ResponseWriter: w, tracker: tracker, id: tracker.Add(r, func() {}, nil)}
 		},
 	}
 

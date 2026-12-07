@@ -197,7 +197,7 @@ func TestServer_InflightTracker_OutboxDoesNotBlockRequests(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
-	id := tracker.Add(req, func() {})
+	id := tracker.Add(req, func() {}, nil)
 	select {
 	case <-publishStarted:
 	case <-time.After(2 * time.Second):
@@ -538,7 +538,7 @@ func TestServer_APIMetricsStats(t *testing.T) {
 func TestServer_APICancelInflight(t *testing.T) {
 	s := newTestServer(newStubRouter(nil, ""), newStubRouter(nil, ""))
 	ctx, cancel := context.WithCancel(context.Background())
-	id := s.inflight.Add(httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx), cancel)
+	id := s.inflight.Add(httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil).WithContext(ctx), cancel, nil)
 	defer s.inflight.Remove(id)
 
 	w := httptest.NewRecorder()

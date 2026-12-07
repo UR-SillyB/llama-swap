@@ -61,8 +61,13 @@ type inflightTracker struct {
 }
 
 type inflightRequest struct {
-	entry       swaputil.InflightRequestEntry
+	entry swaputil.InflightRequestEntry
+	// cancel unwinds waits on the request context (upstream round trip,
+	// router queue). abort additionally forces a handler that is blocked
+	// writing to a stalled client to unwind; nil when the writer offers no
+	// way to terminate the connection.
 	cancel      context.CancelFunc
+	abort       func()
 	lastEmitted time.Time
 	timer       *time.Timer
 }
@@ -82,7 +87,10 @@ func newInflightTrackerWithPublisher(size int, publish func(swaputil.InFlightReq
 	return t
 }
 
-func (t *inflightTracker) Add(r *http.Request, cancel context.CancelFunc) string {
+// Add registers a tracked request. cancel and abort run when the request is
+// cancelled through the API: cancel unwinds context waits, abort force-
+// terminates a handler blocked writing to a stalled client. abort may be nil.
+func (t *inflightTracker) Add(r *http.Request, cancel context.CancelFunc, abort func()) string {
 	id := strconv.FormatUint(t.nextID.Add(1), 10)
 	entry := swaputil.InflightRequestEntry{
 		ID:          id,
@@ -100,7 +108,7 @@ func (t *inflightTracker) Add(r *http.Request, cancel context.CancelFunc) string
 	}
 
 	t.mu.Lock()
-	req := &inflightRequest{entry: entry, cancel: cancel, lastEmitted: time.Now()}
+	req := &inflightRequest{entry: entry, cancel: cancel, abort: abort, lastEmitted: time.Now()}
 	t.requests[id] = req
 	t.enqueueLocked(upsertInflightEvent(req.entry))
 	t.mu.Unlock()
@@ -230,6 +238,10 @@ func (t *inflightTracker) discardQueuedUpdates() {
 	}
 }
 
+// Cancel terminates a tracked request. Context cancellation alone cannot wake
+// a handler blocked in Write to a stalled client, so abort force-terminates
+// the client connection as well; without it such a request would stay in the
+// tracker until the client's TCP stack eventually gave up.
 func (t *inflightTracker) Cancel(id string) bool {
 	t.mu.RLock()
 	req, ok := t.requests[id]
@@ -238,7 +250,21 @@ func (t *inflightTracker) Cancel(id string) bool {
 		return false
 	}
 	req.cancel()
+	if req.abort != nil {
+		req.abort()
+	}
 	return true
+}
+
+// newClientAbort returns the abort function for w: it moves the connection's
+// write deadline into the past, which fails the write in progress and every
+// later one, unwinding a handler stuck on a client that stopped reading.
+// Writers without deadline support (recorded tests, hijacked connections)
+// leave cancellation to the request context alone.
+func newClientAbort(w http.ResponseWriter) func() {
+	return func() {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(-time.Second))
+	}
 }
 
 func (t *inflightTracker) Current() swaputil.InFlightRequestsEvent {
@@ -392,7 +418,7 @@ func CreateInflightMiddleware(t *inflightTracker, cfg config.Config) chain.Middl
 			defer cancel()
 
 			r = r.WithContext(ctx)
-			id := t.Add(r, cancel)
+			id := t.Add(r, cancel, newClientAbort(w))
 			defer t.Remove(id)
 
 			next.ServeHTTP(&inflightResponseWriter{ResponseWriter: w, tracker: t, id: id}, r)
@@ -433,7 +459,7 @@ func CreateUpstreamInflightMiddleware(t *inflightTracker, cfg config.Config) cha
 			r = r.WithContext(ctx)
 			tracked := r.Clone(ctx)
 			tracked.URL.Path = remainingPath
-			id := t.Add(tracked, cancel)
+			id := t.Add(tracked, cancel, newClientAbort(w))
 			defer t.Remove(id)
 
 			next.ServeHTTP(&inflightResponseWriter{ResponseWriter: w, tracker: t, id: id}, r)
