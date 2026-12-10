@@ -134,3 +134,18 @@ func sanitizeParams(raw map[string]any) (map[string]any, []string, map[string]bo
 
 	return result, keys, soft
 }
+
+// DefaultReasoningEffort returns the configured default reasoning effort from
+// setParams ("reasoning_effort?" or "reasoning_effort"), or "" when unset.
+func (f Filters) DefaultReasoningEffort() string {
+	for _, key := range []string{"reasoning_effort?", "reasoning_effort"} {
+		if v, ok := f.SetParams[key]; ok {
+			if s, ok := v.(string); ok {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+	}
+	return ""
+}

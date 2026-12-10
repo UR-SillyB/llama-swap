@@ -121,6 +121,10 @@ func (p llamaServerProber) Probe(ctx context.Context, c *Client, models ModelsRe
 	// whatever its chat template reports.
 	caps.Tools = slices.Contains(caps.Out, "text") && p.supportsTools(props, warn)
 
+	if slices.Contains(caps.Out, "text") {
+		caps.Reasoning, caps.ReasoningLevels = p.reasoningCaps(props)
+	}
+
 	// reranker is not reported by /props. A reranking server answers
 	// /v1/rerank, but probing it would mean sending a real request, so it
 	// stays a manual setting.
@@ -189,6 +193,25 @@ func (llamaServerProber) supportsTools(props gjson.Result, warn warnFunc) bool {
 		}
 	}
 	return false
+}
+
+// reasoningCaps reads reasoning support and optional effort levels from
+// chat_template_caps without warning when fields are absent.
+func (llamaServerProber) reasoningCaps(props gjson.Result) (bool, []string) {
+	caps := props.Get("chat_template_caps")
+	if !caps.Exists() || !caps.IsObject() {
+		return false, nil
+	}
+	var levels []string
+	if lv := caps.Get("reasoning_effort_levels"); lv.Exists() && lv.IsArray() {
+		for _, item := range lv.Array() {
+			if s := strings.TrimSpace(item.String()); s != "" && !slices.Contains(levels, s) {
+				levels = append(levels, s)
+			}
+		}
+	}
+	supported := caps.Get("supports_reasoning_effort").Bool() || len(levels) > 0
+	return supported, levels
 }
 
 // modalityOrder fixes the order modalities are listed in, so a discovered

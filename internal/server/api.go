@@ -23,10 +23,12 @@ type modelRecord struct {
 	OwnedBy             string         `json:"owned_by"`
 	Name                string         `json:"name,omitempty"`
 	Description         string         `json:"description,omitempty"`
-	Architecture        map[string]any `json:"architecture,omitempty"`
-	Capabilities        map[string]any `json:"capabilities,omitempty"`
-	SupportedParameters []string       `json:"supported_parameters,omitempty"`
-	ContextLength       int            `json:"context_length,omitempty"`
+	Architecture             map[string]any `json:"architecture,omitempty"`
+	Capabilities             map[string]any `json:"capabilities,omitempty"`
+	SupportedParameters      []string       `json:"supported_parameters,omitempty"`
+	SupportedReasoningLevels []string       `json:"supported_reasoning_levels,omitempty"`
+	Reasoning                map[string]any `json:"reasoning,omitempty"`
+	ContextLength            int            `json:"context_length,omitempty"`
 	ContextWindow       int            `json:"context_window,omitempty"`
 	Meta                map[string]any `json:"meta,omitempty"`
 	// Status is the lifecycle state of a process llama-swap manages. Peer
@@ -36,13 +38,14 @@ type modelRecord struct {
 
 // renderCapabilities converts a model's capabilities config into additional
 // /v1/models fields. Returns zero values when caps.Empty() is true.
-func renderCapabilities(caps config.ModelCapConfig) (arch map[string]any, capsMap map[string]any, params []string, ctxLen int) {
+func renderCapabilities(caps config.ModelCapConfig) (arch map[string]any, capsMap map[string]any, params []string, reasoningLevels []string, defaultReasoning string, ctxLen int) {
 	if caps.Empty() {
 		return
 	}
 
 	hasIn := len(caps.In) > 0
 	hasOut := len(caps.Out) > 0
+	hasReasoning := caps.Reasoning || len(caps.ReasoningLevels) > 0 || caps.DefaultReasoningLevel != ""
 
 	if hasIn || hasOut {
 		arch = make(map[string]any)
@@ -58,7 +61,7 @@ func renderCapabilities(caps config.ModelCapConfig) (arch map[string]any, capsMa
 	}
 
 	// Build capabilities map only if there's something to put in it.
-	if hasIn || hasOut || caps.Tools || caps.Reranker || caps.Embeddings {
+	if hasIn || hasOut || caps.Tools || caps.Reranker || caps.Embeddings || hasReasoning {
 		capsMap = make(map[string]any)
 	}
 
@@ -87,7 +90,18 @@ func renderCapabilities(caps config.ModelCapConfig) (arch map[string]any, capsMa
 
 	if caps.Tools {
 		capsMap["function_calling"] = true
-		params = []string{"tools", "tool_choice"}
+		params = append(params, "tools", "tool_choice")
+	}
+
+	if hasReasoning {
+		capsMap["reasoning"] = true
+		params = append(params, "reasoning")
+		if len(caps.ReasoningLevels) > 0 {
+			reasoningLevels = caps.ReasoningLevels
+		}
+		if caps.DefaultReasoningLevel != "" {
+			defaultReasoning = caps.DefaultReasoningLevel
+		}
 	}
 
 	if caps.Reranker {
@@ -148,7 +162,15 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		if status != "" {
 			rec.Status = map[string]any{"value": status}
 		}
-		rec.Architecture, rec.Capabilities, rec.SupportedParameters, rec.ContextLength = renderCapabilities(caps)
+		var defaultReasoning string
+		rec.Architecture, rec.Capabilities, rec.SupportedParameters, rec.SupportedReasoningLevels, defaultReasoning, rec.ContextLength = renderCapabilities(caps)
+		if defaultReasoning != "" {
+			rec.Reasoning = map[string]any{
+				"effort": map[string]any{
+					"default": defaultReasoning,
+				},
+			}
+		}
 		// context_window mirrors context_length for OpenAI-compatible gateways
 		// (e.g. Bifrost) that read the context size from this field name.
 		rec.ContextWindow = rec.ContextLength
@@ -191,6 +213,12 @@ func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request) {
 		// Resolved once and reused for the aliases, which describe the same
 		// upstream and must not disagree with the model they point at.
 		caps := s.resolveCapabilities(r.Context(), id, mc)
+		if caps.DefaultReasoningLevel == "" {
+			if def := mc.Filters.DefaultReasoningEffort(); def != "" {
+				caps.DefaultReasoningLevel = def
+				caps.Reasoning = true
+			}
+		}
 		upstream := s.localUpstream(r.Context(), id, mc)
 		if upstream != hint.Unknown {
 			internalMetadata["upstream"] = string(upstream)

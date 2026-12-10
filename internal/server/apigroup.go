@@ -186,7 +186,7 @@ func (s *Server) modelStatus() []apiModel {
 		// shutdownCtx rather than a request: modelStatus is also called from
 		// event callbacks that have no request of their own.
 		caps := s.resolveCapabilities(s.shutdownCtx, id, mc)
-		arch, capsMap, _, ctxLen := renderCapabilities(caps)
+		arch, capsMap, _, _, _, ctxLen := renderCapabilities(caps)
 		var modalities *apiModalities
 		if in, ok := arch["input_modalities"].([]string); ok {
 			modalities = &apiModalities{In: in}

@@ -555,3 +555,29 @@ func TestAPI_ListModelsUpstreamHiddenForDisableAuto(t *testing.T) {
 
 	assert.Empty(t, recordUpstream(t, listModel(t, s)))
 }
+
+func TestAPI_ListModelsReasoningEffortAndLevels(t *testing.T) {
+	mc := config.ModelConfig{
+		Cmd:   "basalt serve",
+		Proxy: "http://localhost:9001",
+		Filters: config.ModelFilters{
+			Filters: config.Filters{
+				SetParams: map[string]any{"reasoning_effort?": "max"},
+			},
+		},
+		Capabilities: config.ModelCapConfig{
+			Tools:           true,
+			Reasoning:       true,
+			ReasoningLevels: []string{"off", "low", "high", "xhigh"},
+		},
+	}
+	s := capServer(t, "qwen4", mc)
+	rec := listModel(t, s)
+
+	assert.Equal(t, true, rec.Capabilities["reasoning"])
+	assert.Equal(t, []string{"tools", "tool_choice", "reasoning"}, rec.SupportedParameters)
+	assert.Equal(t, []string{"off", "low", "high", "xhigh"}, rec.SupportedReasoningLevels)
+	effort, ok := rec.Reasoning["effort"].(map[string]any)
+	require.True(t, ok, "reasoning.effort should be present")
+	assert.Equal(t, "max", effort["default"])
+}
