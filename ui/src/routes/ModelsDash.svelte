@@ -61,6 +61,7 @@
   import { readQuery, readQueryValue, routeQuery, setQuery } from "../lib/urlState";
   import type { Model } from "../lib/types";
   import { toast } from "../stores/toast";
+  import { pauseInferenceConfirm, resumeInferenceConfirm, unloadAllConfirm } from "../lib/inference";
 
   const tabIds: ModelsDashTab[] = ["local", "peers", "selectors", "profiles"];
   function isTab(value: string | null): value is ModelsDashTab {
@@ -238,7 +239,7 @@
 
 <PageContainer layout="dashboard">
   <Tabs.Root value={selectedTab} onValueChange={(value) => value && (selectedTab = value as ModelsDashTab)}>
-    <PageHeader title="模型" description="管理本地模型、节点、选择器和配置方案。" icon={Boxes}>
+    <PageHeader title="模型调度" description="管理本地模型、节点、选择器和配置方案。" icon={Boxes}>
       {#snippet meta()}
         <StatusBadge tone="success" dot>{readyCount} 个就绪</StatusBadge>
         <span class="tabular-nums">共 {$models.length} 个</span>
@@ -433,19 +434,17 @@
 
   <ConfirmDialog
     bind:open={pauseDialogOpen}
-    title={$inferencePaused ? "恢复接收推理请求？" : "暂停推理并卸载全部模型？"}
-    description={$inferencePaused
-      ? "恢复后，服务器会重新接收推理请求，模型按需加载。"
-      : "暂停期间所有推理请求都会被拒绝，本地模型也会停止运行。"}
-    confirmLabel={$inferencePaused ? "恢复推理" : "暂停推理"}
+    title={$inferencePaused ? resumeInferenceConfirm.title : pauseInferenceConfirm.title}
+    description={$inferencePaused ? resumeInferenceConfirm.description : pauseInferenceConfirm.description}
+    confirmLabel={$inferencePaused ? resumeInferenceConfirm.confirmLabel : pauseInferenceConfirm.confirmLabel}
     loading={togglingPause}
     onconfirm={confirmTogglePause}
   />
   <ConfirmDialog
     bind:open={unloadDialogOpen}
-    title={`卸载全部 ${readyCount} 个已就绪的模型？`}
-    description="这些模型将停止运行并释放占用的资源；后续请求会按需重新加载。"
-    confirmLabel="卸载全部模型"
+    title={unloadAllConfirm(readyCount).title}
+    description={unloadAllConfirm(readyCount).description}
+    confirmLabel={unloadAllConfirm(readyCount).confirmLabel}
     tone="destructive"
     loading={unloadingAll}
     onconfirm={confirmUnloadAll}

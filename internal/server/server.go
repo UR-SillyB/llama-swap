@@ -37,6 +37,12 @@ type Server struct {
 
 	logs *logmon.Group
 
+	// webDir is an optional on-disk directory holding a standalone static SPA
+	// served at / instead of the embedded portal. Empty (the default) keeps
+	// the embedded behavior untouched. Files are read per request, so UI edits
+	// on disk show up without rebuilding or restarting.
+	webDir string
+
 	perf     perfSource
 	inflight *inflightTracker
 	metrics  *metricsMonitor
@@ -263,6 +269,16 @@ type BuildInfo struct {
 	Date    string
 }
 
+// Option configures optional Server behavior without changing the New
+// signature; zero options preserves the default embedded-UI behavior.
+type Option func(*Server)
+
+// WithWebDir makes the Server serve a standalone static SPA from dir at /,
+// overriding the embedded portal. An empty dir is a no-op.
+func WithWebDir(dir string) Option {
+	return func(s *Server) { s.webDir = dir }
+}
+
 // New constructs the selected local router, peer router, and HTTP handlers
 // using the supplied configuration and shared services.
 //
@@ -272,7 +288,7 @@ type BuildInfo struct {
 //
 // pause is shared across reloads too, so a reload keeps inference paused; nil
 // starts a fresh, unpaused state.
-func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st store.Store, build BuildInfo, hardware *hw.HardwareSnapshot, refs *docagent.Docs, code *sourcecode.Provider, pause *PauseState) (*Server, error) {
+func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st store.Store, build BuildInfo, hardware *hw.HardwareSnapshot, refs *docagent.Docs, code *sourcecode.Provider, pause *PauseState, opts ...Option) (*Server, error) {
 	var local router.LocalRouter
 	var err error
 
@@ -329,6 +345,9 @@ func New(cfg config.Config, logs *logmon.Group, perfCtl *perf.Controller, st sto
 	// a nil *perf.Controller must stay a nil interface
 	if perfCtl != nil {
 		s.perf = perfCtl
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	s.capcompat = capcompat.New(st.Cache(), logs.ProxyLogs)
 	s.alertEngine = newAlertEngine(cfg.Alerts)
@@ -482,7 +501,11 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /health", s.handleHealthProbe)
 	mux.HandleFunc("GET /ready", s.handleReadyProbe)
 	mux.HandleFunc("GET /wol-health", s.handleHealthProbe)
-	mux.Handle("GET /{$}", chain.New(authMW).ThenFunc(s.handlePortal))
+	if s.webDir != "" {
+		mux.Handle("GET /{$}", chain.New(authMW).ThenFunc(s.handleWebDirIndex))
+	} else {
+		mux.Handle("GET /{$}", chain.New(authMW).ThenFunc(s.handlePortal))
+	}
 
 	// Embedded UI. ServeMux's built-in /ui -> /ui/ redirect uses an absolute
 	// Location, which would drop a prefix-stripping reverse proxy's path
@@ -504,7 +527,13 @@ func (s *Server) routes() {
 	} {
 		mux.HandleFunc("GET /ui/"+name, s.handleUI)
 	}
-	mux.HandleFunc("GET /favicon.ico", s.handleFavicon)
+	if s.webDir != "" {
+		mux.HandleFunc("GET /favicon.ico", s.handleWebDirRootFile("favicon.ico", s.handleFavicon))
+		mux.HandleFunc("GET /favicon.svg", s.handleWebDirRootFile("favicon.svg", nil))
+		mux.HandleFunc("GET /site.webmanifest", s.handleWebDirRootFile("site.webmanifest", nil))
+	} else {
+		mux.HandleFunc("GET /favicon.ico", s.handleFavicon)
+	}
 
 	// Prometheus metrics (wrapped by apiChain, matches the legacy endpoint).
 	mux.Handle("GET /metrics", apiChain.ThenFunc(s.handleMetrics))
@@ -523,12 +552,27 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /upstream", handleUpstreamRedirect)
 	mux.Handle("/upstream/{upstreamPath...}", upstreamChain.ThenFunc(s.handleUpstream))
 
-	mux.HandleFunc("GET /studio", func(w http.ResponseWriter, r *http.Request) {
-		redirectRelative(w, "upstream/image-gateway/", http.StatusFound)
-	})
-	mux.HandleFunc("GET /studio/", func(w http.ResponseWriter, r *http.Request) {
-		redirectRelative(w, "../upstream/image-gateway/", http.StatusFound)
-	})
+	if s.webDir == "" {
+		mux.HandleFunc("GET /studio", func(w http.ResponseWriter, r *http.Request) {
+			redirectRelative(w, "upstream/image-gateway/", http.StatusFound)
+		})
+		mux.HandleFunc("GET /studio/", func(w http.ResponseWriter, r *http.Request) {
+			redirectRelative(w, "../upstream/image-gateway/", http.StatusFound)
+		})
+	} else {
+		// The standalone SPA owns these paths; its client-side router decides
+		// what they render. Without webDir the image-gateway redirect stays.
+		spa := chain.New(authMW).ThenFunc(s.handleWebDirSPA)
+		for _, p := range []string{
+			"/chat", "/chat/{path...}",
+			"/studio", "/studio/{path...}",
+			"/docs", "/docs/{path...}",
+			"/ops", "/ops/{path...}",
+		} {
+			mux.Handle("GET "+p, spa)
+		}
+		mux.Handle("GET /assets/{path...}", http.HandlerFunc(s.handleWebDirAsset))
+	}
 
 	// ComfyUI compatibility passthrough. This uses the fixed comfyui_auto model,
 	// whose compatibility settings are applied while loading config. A GET to

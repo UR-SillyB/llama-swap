@@ -58,13 +58,12 @@ export function createPlaygroundInterface(
  * one place lets the selector recognize which deep-linked request it owns
  * without adding props to the colour-only interface components.
  */
-export const PLAYGROUND_TAB_MATCHERS: Record<Exclude<PlaygroundTab, "concurrency">, ModelMatcher> = {
+export const PLAYGROUND_TAB_MATCHERS: Record<PlaygroundTab, ModelMatcher> = {
   chat: { inputModalities: ["text", "image"], outputModalities: ["text"] },
-  images: { outputModalities: ["image"] },
   speech: { inputModalities: ["text"], outputModalities: ["audio"] },
   audio: { inputModalities: ["audio"], outputModalities: ["text"] },
   realtime: { inputModalities: ["audio"], outputModalities: ["audio"] },
-  rerank: { capabilities: ["reranker"] },
+  docs: { capabilities: ["function_calling"] },
 };
 
 function sameList(a: string[] | undefined, b: string[] | undefined): boolean {
@@ -84,10 +83,7 @@ function sameMatcher(a: ModelMatcher | undefined, b: ModelMatcher): boolean {
 
 /** The tab whose ModelSelector uses this exact capability matcher. */
 export function playgroundTabForMatcher(matcher: ModelMatcher | undefined): PlaygroundTab | null {
-  for (const [tab, candidate] of Object.entries(PLAYGROUND_TAB_MATCHERS) as [
-    Exclude<PlaygroundTab, "concurrency">,
-    ModelMatcher,
-  ][]) {
+  for (const [tab, candidate] of Object.entries(PLAYGROUND_TAB_MATCHERS) as [PlaygroundTab, ModelMatcher][]) {
     if (sameMatcher(matcher, candidate)) return tab;
   }
   return null;
@@ -100,8 +96,7 @@ export function playgroundTabForMatcher(matcher: ModelMatcher | undefined): Play
  * choose (including aliases, profiles and selectors), not merely that it sits
  * in the matcher's preferred group. This deliberately accepts models whose
  * upstream does not report capabilities, such as the fake development models.
- * The concurrency tab has a request list rather than one selected model, so it
- * has no selector target. `null` leaves the persisted selection untouched.
+ * `null` leaves the persisted selection untouched.
  */
 export function requestedModelForSelector(
   request: PlaygroundModelRequest | null,

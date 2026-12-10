@@ -51,6 +51,13 @@
   } from "../lib/localize";
   import { createResource } from "../lib/resource";
 
+  interface Props {
+    /** Rendered inside 算力与监控 › 硬件体检, without a second page title. */
+    embedded?: boolean;
+  }
+
+  let { embedded = false }: Props = $props();
+
   // 数据缓存 5 分钟（ui-redesign 8.3）：5 分钟内离开再进入不重新请求；
   // "刷新"与"重新体检"按钮强制刷新。
   const STALE_MS = 5 * 60_000;
@@ -233,7 +240,12 @@
 </script>
 
 <PageContainer layout="dashboard">
-  <PageHeader title="硬件体检" description="主机硬件画像、加速设备识别、系统就绪度诊断以及算力吞吐测速。" icon={Cpu}>
+  <PageHeader
+    title={embedded ? "硬件详情" : "硬件体检"}
+    description={embedded ? undefined : "主机硬件画像、加速设备识别、系统就绪度诊断以及算力吞吐测速。"}
+    icon={Cpu}
+    compact={embedded}
+  >
     {#snippet meta()}
       {#if $connectionState === "disconnected"}
         <StatusBadge tone="neutral" size="sm">数据可能已过期</StatusBadge>

@@ -49,6 +49,18 @@ export const themes: ThemeEntry[] = [
   { value: "solarized", label: "经典护眼 (Solarized)", kind: "classic", swatch: { light: "#268bd2", dark: "#268bd2" } },
 ];
 
+export const PORTAL_THEME_KEY = "llama-swap-portal-theme";
+
+function readPortalTheme(): ThemeMode | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = localStorage.getItem(PORTAL_THEME_KEY);
+    return saved === "light" || saved === "dark" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
 function getInitialThemeMode(): ThemeMode {
   if (typeof window !== "undefined") {
     try {
@@ -62,7 +74,7 @@ function getInitialThemeMode(): ThemeMode {
       console.error("Error parsing stored theme", e);
     }
   }
-  return "system";
+  return readPortalTheme() ?? "system";
 }
 
 // Persistent stores
@@ -108,6 +120,36 @@ export function toggleTheme(): void {
     if (current === "light") return "dark";
     return "system";
   });
+}
+
+/**
+ * Keeps the portal's raw `llama-swap-portal-theme` value in step with the
+ * console's resolved light/dark mode. The portal key is intentionally not
+ * JSON-encoded: studio.html, MinerU and portal.html read it directly.
+ */
+export function initPortalThemeSync(): () => void {
+  if (typeof window === "undefined") return () => {};
+
+  const stop = isDarkMode.subscribe((dark) => {
+    try {
+      localStorage.setItem(PORTAL_THEME_KEY, dark ? "dark" : "light");
+    } catch {
+      // Storage can be unavailable; the in-memory stores still work.
+    }
+  });
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== PORTAL_THEME_KEY) return;
+    if (event.newValue === "light" || event.newValue === "dark") {
+      themeMode.set(event.newValue);
+    }
+  };
+  window.addEventListener("storage", handleStorage);
+
+  return () => {
+    stop();
+    window.removeEventListener("storage", handleStorage);
+  };
 }
 
 

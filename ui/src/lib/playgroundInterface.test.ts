@@ -49,7 +49,7 @@ describe("playgroundInterface deep links", () => {
       expect(playgroundTabForMatcher({ ...matcher })).toBe(tab);
     }
     expect(playgroundTabForMatcher(undefined)).toBeNull();
-    expect(playgroundTabForMatcher({ capabilities: ["function_calling"] })).toBeNull();
+    expect(playgroundTabForMatcher({ capabilities: ["function_calling"] })).toBe("docs");
   });
 
   it("does not confuse matchAny with the default all-capabilities matcher", () => {
@@ -80,18 +80,19 @@ describe("playgroundInterface deep links", () => {
     }
   });
 
-  it("only applies a request to the selector owned by the requested tab", () => {
+  it("only applies a request to the selector owned by the requested mode", () => {
     expect(
-      requestedModelForSelector(request("images", "fake-fast"), PLAYGROUND_TAB_MATCHERS.chat, optionsFor("chat")),
+      requestedModelForSelector(request("docs", "fake-fast"), PLAYGROUND_TAB_MATCHERS.chat, optionsFor("chat")),
     ).toBeNull();
     expect(
-      requestedModelForSelector(request("images", "fake-fast"), PLAYGROUND_TAB_MATCHERS.images, optionsFor("images")),
+      requestedModelForSelector(request("docs", "fake-fast"), PLAYGROUND_TAB_MATCHERS.docs, optionsFor("docs")),
     ).toBe("fake-fast");
   });
 
-  it("has no single-model target for the concurrency request list", () => {
+  it("keeps the docs agent on function-calling models", () => {
+    expect(playgroundTabForMatcher({ capabilities: ["function_calling"] })).toBe("docs");
     expect(
-      requestedModelForSelector(request("concurrency", "fake-fast"), PLAYGROUND_TAB_MATCHERS.chat, optionsFor("chat")),
+      requestedModelForSelector(request("chat", "fake-fast"), PLAYGROUND_TAB_MATCHERS.docs, optionsFor("docs")),
     ).toBeNull();
   });
 });

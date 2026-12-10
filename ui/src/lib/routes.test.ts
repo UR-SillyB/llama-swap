@@ -15,9 +15,12 @@ import {
 	visibleRoutes,
 } from "./routes";
 
+const defaultConfig = (): UIConfig => ({ activity: { session_id: [] } });
+
 afterEach(() => {
 	models.set([]);
 	tailcatStatus.set({ enabled: false, address: "", models: [] });
+	uiConfig.set(defaultConfig());
 	vi.restoreAllMocks();
 });
 
@@ -30,25 +33,27 @@ describe("route registry", () => {
 		}
 	});
 
-	it("registers the 5.1 table entries in order", () => {
+	it("registers the unified layout table in order", () => {
 		const tablePaths = [
 			"/",
-			"/activity",
+			"/overview",
 			"/models",
 			"/models/:id",
-			"/playground",
-			"/tailcat",
-			"/logs",
+			"/monitor",
 			"/performance",
 			"/hardware",
-			"/help",
+			"/activity",
+			"/logs",
+			"/developer",
+			"/tailcat",
 			"/settings",
+			"/playground",
+			"/help",
 			"*",
 		];
-		// The dev-only kit route is registered before the "*" catch-all (the
-		// router is first-match-wins, so "*" must stay last).
 		const paths = routes.map((route) => route.path).filter((path) => path !== "/dev/kit");
 		expect(paths).toEqual(tablePaths);
+
 		const kit = findRoute("/dev/kit");
 		if (kit) {
 			const allPaths = routes.map((route) => route.path);
@@ -60,18 +65,27 @@ describe("route registry", () => {
 		}
 	});
 
-	it("marks / as a hidden alias of 请求活动 like /activity", () => {
+	it("makes 运行总览 the canonical home and keeps /overview as an alias", () => {
 		const home = findRoute("/")!;
-		const activity = findRoute("/activity")!;
-		expect(home.group).toBe("hidden");
-		expect(home.title).toBe(activity.title);
-		expect(home.icon).toBeUndefined();
-		// Alias: both load the activity page chunk.
+		const alias = findRoute("/overview")!;
+		expect(home.title).toBe("运行总览");
+		expect(home.group).toBe("overview");
+		expect(alias.title).toBe(home.title);
+		expect(alias.group).toBe("hidden");
 		expect(home.load).toBeDefined();
-		expect(activity.load).toBeDefined();
+		expect(alias.load).toBeDefined();
 	});
 
-	it("gives every navigable (non-hidden) entry an icon and a layout", () => {
+	it("keeps hidden compatibility aliases for moved pages", () => {
+		for (const path of ["/overview", "/performance", "/hardware", "/tailcat", "/models/:id", "/help"]) {
+			expect(findRoute(path)!.group, `${path} should be hidden`).toBe("hidden");
+		}
+		expect(findRoute("/performance")!.load).toBeDefined();
+		expect(findRoute("/hardware")!.load).toBeDefined();
+		expect(findRoute("/tailcat")!.load).toBeDefined();
+	});
+
+	it("gives every navigable ops entry an icon and a layout", () => {
 		for (const route of routes) {
 			if (route.group === "hidden") continue;
 			expect(route.icon, `${route.path} needs an icon`).toBeDefined();
@@ -85,59 +99,75 @@ describe("route registry", () => {
 		expect(parentOf("/models")).toBeUndefined();
 	});
 
-	it("flags the keep-alive pages and leaves them without a load (App mounts them)", () => {
+	it("flags only the playground as keep-alive", () => {
 		expect(findRoute("/playground")?.keepAlive).toBe(true);
-		expect(findRoute("/help")?.keepAlive).toBe(true);
 		expect(findRoute("/playground")?.load).toBeUndefined();
-		expect(findRoute("/help")?.load).toBeUndefined();
+		expect(findRoute("/help")?.keepAlive).toBeFalsy();
+		expect(findRoute("/help")?.load).toBeDefined();
 		for (const route of routes) {
 			if (route.keepAlive) continue;
-			if (route.path === "*") continue; // NotFound is rendered directly
+			if (route.path === "*") continue;
 			expect(route.load, `${route.path} should lazy-load`).toBeDefined();
 		}
+	});
+
+	it("uses the new console group names", () => {
+		expect(routes.filter((route) => route.group === "overview").map((route) => route.path)).toEqual(["/"]);
+		expect(routes.filter((route) => route.group === "core").map((route) => route.path)).toEqual([
+			"/models",
+			"/monitor",
+		]);
+		expect(routes.filter((route) => route.group === "observability").map((route) => route.path)).toEqual([
+			"/activity",
+			"/logs",
+		]);
+		expect(routes.filter((route) => route.group === "development").map((route) => route.path)).toEqual([
+			"/developer",
+		]);
+		expect(routes.filter((route) => route.group === "footer").map((route) => route.path)).toEqual([
+			"/settings",
+		]);
 	});
 });
 
 describe("visibleRoutes", () => {
-	it("hides conditional routes by default; help starts enabled", () => {
+	it("shows the seven console entries and hides spaces, aliases and details", () => {
 		const paths = get(visibleRoutes).map((route) => route.path);
-		expect(paths).toContain("/activity");
-		expect(paths).toContain("/models");
-		expect(paths).toContain("/help");
-		expect(paths).not.toContain("/tailcat");
-		expect(paths).not.toContain("/performance");
-		expect(paths).not.toContain("/models/:id");
+		expect(paths).toEqual([
+			"/",
+			"/models",
+			"/monitor",
+			"/activity",
+			"/logs",
+			"/developer",
+			"/settings",
+		]);
+		for (const hidden of ["/overview", "/performance", "/hardware", "/tailcat", "/models/:id", "/playground", "/help", "/dev/kit", "*"]) {
+			expect(paths).not.toContain(hidden);
+		}
 	});
 
-	it("reacts to tailcatStatus and helpAgentEnabled", () => {
-		tailcatStatus.set({ enabled: true, address: "100.64.0.1", models: [] });
-		expect(get(visibleRoutes).map((r) => r.path)).toContain("/tailcat");
-		expect(get(routeVisibility).get("/tailcat")).toBe(true);
-
-		tailcatStatus.set({ enabled: false, address: "", models: [] });
-		expect(get(routeVisibility).get("/tailcat")).toBe(false);
-
-		const defaultConfig = (): UIConfig => ({ activity: { session_id: [] } });
+	it("reacts to helpAgentEnabled for the hidden legacy help route", () => {
+		expect(get(routeVisibility).get("/help")).toBe(true);
 		uiConfig.set({ ...defaultConfig(), helpagent: { disable: true } });
-		expect(get(visibleRoutes).map((r) => r.path)).not.toContain("/help");
-		uiConfig.set(defaultConfig()); // back to the default (enabled) state
-		expect(get(visibleRoutes).map((r) => r.path)).toContain("/help");
-	});
-
-	it("keeps hidden-group entries out of the sidebar/palette list", () => {
-		const paths = get(visibleRoutes).map((route) => route.path);
-		expect(paths).not.toContain("/");
-		expect(paths).not.toContain("*");
-		expect(paths).not.toContain("/dev/kit");
+		expect(get(routeVisibility).get("/help")).toBe(false);
+		uiConfig.set(defaultConfig());
+		expect(get(routeVisibility).get("/help")).toBe(true);
 	});
 });
 
 describe("routeTitleFor", () => {
 	it("returns registry titles for concrete locations", () => {
-		expect(routeTitleFor("/activity")).toBe("请求活动");
-		expect(routeTitleFor("/")).toBe("请求活动");
-		expect(routeTitleFor("/playground")).toBe("在线测试");
-		expect(routeTitleFor("/settings")).toBe("设置");
+		expect(routeTitleFor("/")).toBe("运行总览");
+		expect(routeTitleFor("/overview")).toBe("运行总览");
+		expect(routeTitleFor("/models")).toBe("模型调度");
+		expect(routeTitleFor("/monitor")).toBe("算力与监控");
+		expect(routeTitleFor("/activity")).toBe("请求与诊断");
+		expect(routeTitleFor("/logs")).toBe("运行日志");
+		expect(routeTitleFor("/developer")).toBe("接入与调试");
+		expect(routeTitleFor("/settings")).toBe("系统设置");
+		expect(routeTitleFor("/playground")).toBe("对话与语音");
+		expect(routeTitleFor("/help")).toBe("文档问答助手");
 	});
 
 	it("resolves model detail to the model name, falling back to the id", () => {

@@ -15,6 +15,8 @@
 		storageKey?: string;
 		/** Body without padding — for tables that want edge-to-edge rows. */
 		flush?: boolean;
+		/** Tint the header row with the sunken surface token. */
+		sunkenHeader?: boolean;
 		class?: string;
 		actions?: Snippet;
 		footer?: Snippet;
@@ -28,6 +30,7 @@
 		open = $bindable(true),
 		storageKey,
 		flush = false,
+		sunkenHeader = false,
 		class: className,
 		actions,
 		footer,
@@ -68,9 +71,15 @@
 	const hasHeader = $derived(Boolean(title || description || actions));
 </script>
 
-<Card class={cn("flex flex-col", className)}>
+<Card class={cn("shadow-2xs", className)}>
 	{#if hasHeader}
-		<div class={cn("flex min-h-12 items-center justify-between gap-3 px-4 py-3", open && "border-b")}>
+		<div
+			class={cn(
+				"flex min-h-12 items-center justify-between gap-3 px-4 py-3",
+				open && "border-b",
+				sunkenHeader && "bg-surface-sunken/30",
+			)}
+		>
 			<div class="min-w-0">
 				{#if title}
 					<div class="text-sm font-semibold">{title}</div>

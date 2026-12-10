@@ -9,6 +9,7 @@ import type {
   InFlightStats,
   InflightRequestEntry,
   PerformanceResponse,
+  PerformanceSnapshot,
   UIConfig,
   Profile,
   ProfileState,
@@ -595,6 +596,24 @@ export async function fetchPerformance(after?: number): Promise<PerformanceRespo
     return await response.json();
   } catch (error) {
     console.error("Failed to fetch performance data:", error);
+    return null;
+  }
+}
+
+/** Fetches the current point-in-time performance readings. Returns null on
+ * transport errors and an enabled:false payload when monitoring is off. */
+export async function fetchPerformanceSnapshot(): Promise<PerformanceSnapshot | null> {
+  try {
+    const response = await fetch(apiUrl("/api/performance/snapshot"));
+    if (response.status === 503) {
+      return { enabled: false, now: Date.now(), devices: [], metrics: [] };
+    }
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`);
+    }
+    return await response.json() as PerformanceSnapshot;
+  } catch (error) {
+    console.error("Failed to fetch performance snapshot:", error);
     return null;
   }
 }

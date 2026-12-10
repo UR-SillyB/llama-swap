@@ -420,7 +420,7 @@
 </script>
 
 <PageContainer layout="dashboard">
-  <PageHeader title="请求活动" description="所有经过 llama-swap 的推理请求" icon={Activity}>
+  <PageHeader title="请求与诊断" description="所有经过 llama-swap 的推理请求、速度分布与诊断。" icon={Activity}>
     {#snippet meta()}
       <StateDot tone={$inflightRequestEntries.length > 0 ? "brand" : "neutral"} label="进行中请求" />
       <span class="tabular-nums">{$inflightRequestEntries.length} 个进行中</span>

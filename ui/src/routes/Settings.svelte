@@ -125,7 +125,7 @@
 </script>
 
 <PageContainer layout="form">
-  <PageHeader title="设置" description="自定义控制台外观、面板标题、模型显示选项与本地界面数据。" icon={Settings} />
+  <PageHeader title="系统设置" description="自定义控制台外观、面板标题、模型显示选项与本地界面数据。" icon={Settings} />
 
   <div id="settings-appearance" class={sectionClass("appearance")}>
     <Panel title="外观" description="选择浅色或深色模式，以及控制台的强调色或经典主题。">

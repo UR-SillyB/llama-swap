@@ -40,15 +40,17 @@
 	{/if}
 
 	<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-		<div class="flex min-w-0 items-start gap-2.5">
+		<div class="flex min-w-0 items-start gap-3">
 			{#if Icon}
-				<Icon class="mt-1 size-5 shrink-0 text-muted-foreground" />
+				<div class="bg-primary/10 text-primary grid size-9 shrink-0 place-items-center rounded-xl">
+					<Icon class="size-[18px]" aria-hidden="true" />
+				</div>
 			{/if}
 			<div class="min-w-0">
 				<!-- No id: keep-alive pages stay mounted, so an id would repeat. -->
-				<h1 class="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h1>
+				<h1 class="text-lg font-bold tracking-tight sm:text-xl">{title}</h1>
 				{#if description && !compact}
-					<p class="text-muted-foreground mt-1 text-sm">{description}</p>
+					<p class="text-muted-foreground mt-1 text-[13px]">{description}</p>
 				{/if}
 				{#if meta}
 					<div class="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2 text-xs">

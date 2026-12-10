@@ -226,6 +226,7 @@ func main() {
 
 	flagConfig := flag.String("config", "", "path to config file")
 	flagConfigDir := flag.String("config-dir", "", "directory of *.yml/*.yaml config files (additive to -config)")
+	flagWebDir := flag.String("web-dir", "", "optional directory of a standalone static SPA to serve at / (overrides embedded portal; falls back to LLAMA_SWAP_WEB_DIR)")
 	flagListen := flag.String("listen", "", "listen address (default :8080 or :8443 for TLS)")
 	flagCertFile := flag.String("tls-cert-file", "", "TLS certificate file")
 	flagKeyFile := flag.String("tls-key-file", "", "TLS key file")
@@ -277,6 +278,20 @@ func main() {
 	if (*flagCertFile != "" && *flagKeyFile == "") || (*flagCertFile == "" && *flagKeyFile != "") {
 		slog.Error("both -tls-cert-file and -tls-key-file must be provided for TLS")
 		os.Exit(1)
+	}
+
+	// The web dir is opt-in: empty keeps the embedded portal and UI. A
+	// directory that does not exist would turn every page into a 404, so it
+	// is reported and ignored rather than silently serving nothing.
+	webDir := strings.TrimSpace(*flagWebDir)
+	if webDir == "" {
+		webDir = strings.TrimSpace(os.Getenv("LLAMA_SWAP_WEB_DIR"))
+	}
+	if webDir != "" {
+		if fi, err := os.Stat(webDir); err != nil || !fi.IsDir() {
+			slog.Warn("-web-dir is not a readable directory; serving the embedded UI instead", "web-dir", webDir, "error", err)
+			webDir = ""
+		}
 	}
 
 	listenAddr := *flagListen
@@ -416,7 +431,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	initialSrv, err := server.New(cfg, logs, perfMon, initialStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState)
+	initialSrv, err := server.New(cfg, logs, perfMon, initialStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState, server.WithWebDir(webDir))
 	if err != nil {
 		slog.Error("failed to create server", "error", err)
 		initialStore.Close()
@@ -542,7 +557,7 @@ func main() {
 			}
 		}
 
-		newSrv, err := server.New(newCfg, logs, perfMon, newStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState)
+		newSrv, err := server.New(newCfg, logs, perfMon, newStore, buildInfo, hardwareSnapshot, referenceDocs, sourceCode, pauseState, server.WithWebDir(webDir))
 		if err != nil {
 			proxyLog.Warnf("failed to build new server during reload: %v", err)
 			if storeChanged {

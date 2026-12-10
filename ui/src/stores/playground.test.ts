@@ -2,6 +2,7 @@ import { get } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import {
   isPlaygroundTab,
+  migratedPlaygroundTool,
   playgroundModelRequest,
   playgroundTabs,
   requestPlaygroundModel,
@@ -10,40 +11,49 @@ import {
   type PlaygroundTab,
 } from "./playground";
 
-// "docs" was the Help tab. It is a page of its own now, so a browser that
-// still has it stored would open the Playground on a tab that no longer
-// exists: every panel hidden, and a header reading "Playground /".
-const removedTab = "docs" as unknown as PlaygroundTab;
+const removedTab = "images" as unknown as PlaygroundTab;
 
 describe("selectedPlaygroundTab", () => {
-  it("falls back to the first tab when the stored one was removed", () => {
+  it("falls back to the first mode when the stored one was removed", () => {
     selectedPlaygroundTab.set(removedTab);
     resetUnknownPlaygroundTab();
     expect(get(selectedPlaygroundTab)).toBe(playgroundTabs[0].id);
   });
 
-  it("leaves a tab that still exists alone", () => {
-    selectedPlaygroundTab.set("rerank");
+  it("leaves a current mode alone", () => {
+    selectedPlaygroundTab.set("realtime");
     resetUnknownPlaygroundTab();
-    expect(get(selectedPlaygroundTab)).toBe("rerank");
+    expect(get(selectedPlaygroundTab)).toBe("realtime");
   });
 
-  it("no longer offers Help as a tab", () => {
-    expect(playgroundTabs.map((tab) => tab.id)).not.toContain("docs");
-    expect(playgroundTabs.map((tab) => tab.label)).not.toContain("Help");
+  it("offers the five everyday modes and no developer tools", () => {
+    expect(playgroundTabs.map((tab) => tab.id)).toEqual(["chat", "speech", "audio", "realtime", "docs"]);
+    expect(playgroundTabs.map((tab) => tab.label)).toEqual([
+      "AI 对话",
+      "语音合成",
+      "语音转写",
+      "实时语音",
+      "文档问答助手",
+    ]);
   });
 
-  it("validates query tab names", () => {
+  it("validates query mode names and identifies migrated developer tools", () => {
     expect(isPlaygroundTab("chat")).toBe(true);
-    expect(isPlaygroundTab("concurrency")).toBe(true);
-    expect(isPlaygroundTab("docs")).toBe(false);
+    expect(isPlaygroundTab("docs")).toBe(true);
+    expect(isPlaygroundTab("images")).toBe(false);
     expect(isPlaygroundTab("unknown")).toBe(false);
     expect(isPlaygroundTab(null)).toBe(false);
+
+    expect(migratedPlaygroundTool("images")).toBe("image");
+    expect(migratedPlaygroundTool("rerank")).toBe("rerank");
+    expect(migratedPlaygroundTool("concurrency")).toBe("concurrency");
+    expect(migratedPlaygroundTool("chat")).toBeNull();
+    expect(migratedPlaygroundTool(null)).toBeNull();
   });
 });
 
 describe("playgroundModelRequest", () => {
-  it("targets the requested tab and gives every change a new revision", () => {
+  it("targets the requested mode and gives every change a new revision", () => {
     requestPlaygroundModel("chat", "fake-fast");
     const first = get(playgroundModelRequest);
     requestPlaygroundModel("chat", "fake-slow");
@@ -54,10 +64,10 @@ describe("playgroundModelRequest", () => {
     expect(second!.revision).toBeGreaterThan(first!.revision);
   });
 
-  it("can target another tab without changing the persisted tab", () => {
+  it("can target another mode without changing the persisted mode", () => {
     selectedPlaygroundTab.set("chat");
-    requestPlaygroundModel("rerank", "fake-fast");
-    expect(get(playgroundModelRequest)).toMatchObject({ tab: "rerank", model: "fake-fast" });
+    requestPlaygroundModel("realtime", "fake-fast");
+    expect(get(playgroundModelRequest)).toMatchObject({ tab: "realtime", model: "fake-fast" });
     expect(get(selectedPlaygroundTab)).toBe("chat");
   });
 

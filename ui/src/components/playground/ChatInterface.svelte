@@ -2,6 +2,16 @@
   import { get } from "svelte/store";
   import { hasListedModels, playgroundModels } from "../../stores/api";
   import { persistentStore } from "../../stores/persistent";
+  import {
+    chatEndpointStore as endpointStore,
+    chatMaxTokensStore as maxTokensStore,
+    chatMinPStore as minPStore,
+    chatParameterEnabledStore as parameterEnabledStore,
+    chatSystemPromptStore as systemPromptStore,
+    chatTemperatureStore as temperatureStore,
+    chatTopKStore as topKStore,
+    chatTopPStore as topPStore,
+  } from "../../stores/playgroundParams";
   import { showGenerationStats } from "../../stores/generationStats";
   import { streamChatCompletion, type Endpoint } from "../../lib/chatApi";
   import { currentStats, markCancelled, startTracking, trackChunk } from "../../lib/generationStats";
@@ -29,20 +39,6 @@
   import { X } from "@lucide/svelte";
 
   const selectedModelStore = persistentStore<string>("playground-selected-model", "");
-  const systemPromptStore = persistentStore<string>("playground-system-prompt", "");
-  const parameterEnabledStore = persistentStore("playground-parameters-enabled", {
-    temperature: false,
-    topP: false,
-    minP: false,
-    topK: false,
-    maxTokens: false,
-  });
-  const temperatureStore = persistentStore<number>("playground-temperature", 0.7);
-  const endpointStore = persistentStore<Endpoint>("playground-endpoint", "v1/chat/completions");
-  const maxTokensStore = persistentStore<number>("playground-max-tokens", 4096);
-  const topPStore = persistentStore<number>("playground-top-p", 1);
-  const topKStore = persistentStore<number>("playground-top-k", 40);
-  const minPStore = persistentStore<number>("playground-min-p", 0);
 
   // This tab was briefly the docs agent; that is the Docs tab now. Anyone who
   // used it in between has the agent's prompt persisted here, which is not a

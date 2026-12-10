@@ -1,18 +1,20 @@
 <script lang="ts">
-  import DocsInterface from "../components/playground/DocsInterface.svelte";
-  import { PageContainer, PageHeader } from "../components/kit/index.js";
-  import { refreshPlaygroundModels } from "$lib/hooks/playground-models.svelte";
+	import { replace } from "svelte-spa-router";
+	import { prefetchKeepAlive } from "../lib/routes.js";
+	import { helpAgentEnabled } from "../stores/api.js";
 
-  /**
-   * Help shares the playground's workbench frame, but keeps the documentation
-   * assistant's content and interaction model unchanged.
-   */
-  refreshPlaygroundModels();
+	// /help is a legacy bookmark, not a separate space anymore. Warm the
+	// keep-alive playground import first, then land on its docs mode. App.svelte
+	// owns the helpAgentEnabled.disable guard and sends disabled installs home.
+	$effect(() => {
+		if (!$helpAgentEnabled) return;
+		void prefetchKeepAlive("playground")
+			.catch(() => {
+				// The loader resets itself on failure; navigation still gives
+				// the page one more chance to import.
+			})
+			.finally(() => void replace("/playground?tab=docs"));
+	});
 </script>
 
-<PageContainer layout="workbench">
-  <PageHeader title="帮助" compact />
-  <div class="min-h-0 flex-1 px-4 pb-4 pt-4 sm:px-6 sm:pb-6">
-    <DocsInterface />
-  </div>
-</PageContainer>
+<div class="text-muted-foreground p-6 text-sm">正在打开文档问答助手…</div>

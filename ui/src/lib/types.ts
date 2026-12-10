@@ -222,6 +222,25 @@ export interface PerformanceResponse {
   waitingForModel?: string[];
 }
 
+/** One current point-in-time reading from /api/performance/snapshot. */
+export interface PerformanceSnapshotMetric {
+  device: string;
+  metric: string;
+  value: number;
+  unit: string;
+  source: string;
+  time_ms: number;
+}
+
+/** Current readings across all devices; disabled when performance monitoring is off. */
+export interface PerformanceSnapshot {
+  enabled: boolean;
+  now: number;
+  devices: PerfDevice[];
+  metrics: PerformanceSnapshotMetric[];
+  waitingForModel?: string[];
+}
+
 export interface APIEventEnvelope {
   type: "modelStatus" | "logData" | "activity" | "inflight" | "uiConfig" | "profileChanged" | "pauseChanged" | "perfsys" | "perfgpu" | "opsEvent";
   data: string;
@@ -255,6 +274,7 @@ export interface ActivityStatsData {
   p50_tokens_per_second?: number;
   p95_tokens_per_second?: number;
   p50_ttft_ms?: number;
+  p95_ttft_ms?: number;
   /** aggregate decode throughput of the last window_seconds (concurrency adds up) */
   window_seconds?: number;
   window_tokens_per_second?: number;

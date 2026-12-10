@@ -340,8 +340,6 @@ func ParseNvidiaExtrasCSV(out string) map[int]NvidiaGPUExtras {
 		rawThrottle := strings.Join(fields[7:], ",")
 		if !perf.IsNotAvailable(rawThrottle) && rawThrottle != "" && rawThrottle != "0x0000000000000000" && !strings.EqualFold(rawThrottle, "None") {
 			ex.ThrottleReasons = rawThrottle
-			// Ignore pure GpuIdle (0x0000000000000001) or ApplicationsClocksSetting (0x0000000000000002)
-			// and flag real thermal/power/SW/HW slowdowns.
 			ex.IsThrottled = isRealNvidiaThrottle(rawThrottle)
 		}
 		res[idx] = ex
@@ -356,11 +354,14 @@ func isRealNvidiaThrottle(raw string) bool {
 		if err != nil {
 			return false
 		}
-		// Bits 0 (GpuIdle=1) and 1 (ApplicationsClocksSetting=2) are benign.
-		const realMask uint64 = ^uint64(0x3)
-		return (v & realMask) != 0
+		// Only flag abnormal slowdown bits:
+		// 0x08 (HW Slowdown), 0x20 (SW Thermal), 0x40 (HW Thermal), 0x80 (HW Power Brake).
+		// Benign limiters like GpuIdle (0x1), ApplicationsClocks (0x2), SwPowerCap (0x4),
+		// SyncBoost (0x10), DisplayClock (0x100), and Reliability/VRel do not indicate throttling.
+		const abnormalMask uint64 = 0x08 | 0x20 | 0x40 | 0x80
+		return (v & abnormalMask) != 0
 	}
-	return strings.Contains(s, "thermal") || strings.Contains(s, "power") || strings.Contains(s, "hw_slowdown")
+	return strings.Contains(s, "thermal") || strings.Contains(s, "power_brake") || strings.Contains(s, "hw_slowdown")
 }
 
 // ParseNvidiaComputeAppsCSV parses CSV output from:

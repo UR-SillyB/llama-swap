@@ -21,7 +21,7 @@
 		{#snippet action()}
 			<!-- Kit Button renders a plain anchor, so the href uses the hash form
 			     (link convention in lib/routes.ts). -->
-			<Button href="#/activity">返回请求活动</Button>
+			<Button href="#/">返回运行总览</Button>
 			<Button variant="ghost" onclick={openCommandPalette}>打开命令面板 (⌘K)</Button>
 		{/snippet}
 	</EmptyState>
