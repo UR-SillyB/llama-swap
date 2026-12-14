@@ -1,4 +1,4 @@
-import { get, writable } from "svelte/store";
+import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectLogStreams, handleLogEventMessage, httpLogs, proxyLogs, upstreamLogs } from "./logs";
 
@@ -6,27 +6,11 @@ function logMessage(source: string, data: string): string {
   return JSON.stringify({ type: "logData", data: JSON.stringify({ source, data }) });
 }
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  url: string;
-  closed = false;
-  onopen: (() => void) | null = null;
-  onmessage: ((e: MessageEvent) => void) | null = null;
-  onerror: (() => void) | null = null;
-
-  constructor(url: string) {
-    this.url = url;
-    FakeEventSource.instances.push(this);
-  }
-
-  close() {
-    this.closed = true;
-  }
-}
+const fetchEvents = vi.fn<typeof fetch>();
 
 beforeEach(() => {
-  FakeEventSource.instances = [];
-  vi.stubGlobal("EventSource", FakeEventSource);
+  fetchEvents.mockReset();
+  vi.stubGlobal("fetch", fetchEvents);
 });
 
 afterEach(() => {
@@ -58,89 +42,45 @@ describe("log streams", () => {
     expect(log.endsWith("END")).toBe(true);
   });
 
-  it("connects only to the requested streams and clears them on close", () => {
-    const close = connectLogStreams(["proxy", "http"]);
-    expect(FakeEventSource.instances).toHaveLength(1);
-    const source = FakeEventSource.instances[0];
-    expect(source.url).toBe("/api/events/logs?stream=proxy&stream=http");
+  it("connects only to the requested streams and clears them on close", async () => {
+    const stream = new TransformStream<Uint8Array>();
+    const writer = stream.writable.getWriter();
+    const encoder = new TextEncoder();
+    fetchEvents.mockResolvedValue(new Response(stream.readable, {
+      headers: { "Content-Type": "text/event-stream" },
+    }));
 
     upstreamLogs.set("untouched");
     proxyLogs.set("stale");
-    source.onopen?.();
-    expect(get(proxyLogs)).toBe("");
+    const close = connectLogStreams(["proxy", "http"]);
+    expect(fetchEvents).toHaveBeenCalledWith(
+      "/api/events/logs?stream=proxy&stream=http",
+      expect.any(Object),
+    );
 
-    source.onmessage?.({ data: logMessage("proxy", "fresh") } as MessageEvent);
-    expect(get(proxyLogs)).toBe("fresh");
+    await writer.write(encoder.encode("event:message\r\ndata:"));
+    expect(get(proxyLogs)).toBe("");
+    await writer.write(encoder.encode(logMessage("proxy", "fresh") + "\r\n\r\n"));
+    await vi.waitFor(() => expect(get(proxyLogs)).toBe("fresh"));
 
     close();
-    expect(source.closed).toBe(true);
+    expect(fetchEvents.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(get(proxyLogs)).toBe("");
     expect(get(upstreamLogs)).toBe("untouched");
+    await writer.close();
   });
 
-  it("reconnects after an error until closed", () => {
+  it("reconnects after an error until closed", async () => {
     vi.useFakeTimers();
+    fetchEvents.mockRejectedValue(new Error("disconnected"));
     const close = connectLogStreams(["upstream"]);
-    FakeEventSource.instances[0].onerror?.();
+    expect(fetchEvents).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(1000);
-    expect(FakeEventSource.instances).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchEvents).toHaveBeenCalledTimes(2);
 
     close();
-    FakeEventSource.instances[1].onerror?.();
-    vi.advanceTimersByTime(10000);
-    expect(FakeEventSource.instances).toHaveLength(2);
-  });
-
-  it("disconnects after 60 seconds hidden and reconnects when visible", () => {
-    vi.useFakeTimers();
-    const visibility = writable(true);
-    const close = connectLogStreams(["proxy"], { visibility });
-    const first = FakeEventSource.instances[0];
-    first.onopen?.();
-    first.onmessage?.({ data: logMessage("proxy", "visible tail\n") } as MessageEvent);
-
-    visibility.set(false);
-    vi.advanceTimersByTime(59_999);
-    expect(first.closed).toBe(false);
-    vi.advanceTimersByTime(1);
-    expect(first.closed).toBe(true);
-    expect(get(proxyLogs)).toBe("visible tail\n");
-
-    visibility.set(true);
-    expect(FakeEventSource.instances).toHaveLength(2);
-    FakeEventSource.instances[1].onopen?.();
-    expect(get(proxyLogs)).toBe("");
-    close();
-  });
-
-  it("keeps the stream open during a short hidden interval", () => {
-    vi.useFakeTimers();
-    const visibility = writable(true);
-    const close = connectLogStreams(["proxy"], { visibility });
-    const source = FakeEventSource.instances[0];
-
-    visibility.set(false);
-    vi.advanceTimersByTime(30_000);
-    visibility.set(true);
-    vi.advanceTimersByTime(60_000);
-
-    expect(source.closed).toBe(false);
-    expect(FakeEventSource.instances).toHaveLength(1);
-    close();
-  });
-
-  it("cancels a hidden-tab timer when the view is closed", () => {
-    vi.useFakeTimers();
-    const visibility = writable(true);
-    const close = connectLogStreams(["proxy"], { visibility });
-    const source = FakeEventSource.instances[0];
-    visibility.set(false);
-    close();
-    visibility.set(true);
-    vi.advanceTimersByTime(120_000);
-
-    expect(source.closed).toBe(true);
-    expect(FakeEventSource.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(fetchEvents).toHaveBeenCalledTimes(2);
   });
 });

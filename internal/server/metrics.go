@@ -281,7 +281,7 @@ func (mp *metricsMonitor) newEntry(modelID string, task hint.Task, r *http.Reque
 		RespStatusCode:  recorder.Status(),
 		DurationMs:      int(time.Since(recorder.StartTime()).Milliseconds()),
 		TtftMs:          -1,
-		Tokens:          TokenMetrics{ReasoningTokens: -1},
+		Tokens:          TokenMetrics{ReasoningTokens: -1, PromptMs: -1, DecodeMs: -1, QueueMs: -1, CacheRestoreMs: -1},
 	}
 	tm.Src = activitySource(r)
 

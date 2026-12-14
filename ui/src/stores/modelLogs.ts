@@ -1,5 +1,6 @@
 import { writable, type Readable } from "svelte/store";
 import { apiUrl } from "../lib/apiPath";
+import { apiFetch } from "../lib/uiAuth";
 import { pageVisible } from "./visibility";
 
 const LOG_LENGTH_LIMIT = 1024 * 100; /* 100KB of log data */
@@ -38,7 +39,7 @@ export interface StreamModelLogDeps {
  *   aborted; becoming visible again reconnects immediately.
  */
 export function streamModelLog(modelId: string, deps: StreamModelLogDeps = {}): Readable<string> {
-  const doFetch = deps.fetchImpl ?? fetch.bind(globalThis);
+  const doFetch = deps.fetchImpl ?? apiFetch;
   const visible = deps.visible ?? pageVisible;
   const store = writable<string>("");
 

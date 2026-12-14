@@ -6,6 +6,7 @@
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { CopyButton, ModelStateBadge } from "./kit/index.js";
+  import { Trash2 } from "@lucide/svelte";
   import { models } from "../stores/api";
   import { httpStatusTone, type Tone } from "../lib/status";
   import { copyText } from "../lib/clipboard";
@@ -25,9 +26,32 @@
     onclose: () => void;
     /** Overrides the default jump to the globally filtered activity page. */
     onfiltermodel?: (model: string) => void;
+    /** Deletes the capture; the dialog shows its error if it throws. */
+    ondelete?: () => Promise<void>;
   }
 
-  let { capture, activity = null, open, onclose, onfiltermodel }: Props = $props();
+  let { capture, activity = null, open, onclose, onfiltermodel, ondelete }: Props = $props();
+
+  let confirmingDelete = $state(false);
+  let deleting = $state(false);
+  let deleteError = $state("");
+
+  async function confirmDelete() {
+    if (!ondelete) return;
+    const target = capture;
+    deleting = true;
+    deleteError = "";
+    try {
+      await ondelete();
+    } catch (e) {
+      if (capture === target) deleteError = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (capture === target) {
+        deleting = false;
+        confirmingDelete = false;
+      }
+    }
+  }
 
   // The clipboard fallback used on plain http has to live inside the dialog;
   // see copyText.
@@ -46,6 +70,9 @@
   $effect(() => {
     if (capture) {
       dialogTab = "summary";
+      confirmingDelete = false;
+      deleting = false;
+      deleteError = "";
       const reqCt = getContentType(capture.req_headers);
       const respCt = getContentType(capture.resp_headers);
       reqBodyTab = reqCt.includes("json") ? "pretty" : "raw";
@@ -344,12 +371,35 @@
       {/snippet}
 
       <Dialog.Header class="border-b border-border px-4 py-3">
-        <Dialog.Title class="text-base font-semibold">
-          抓包 <span class="font-mono">#{capture.id}</span>
-          {#if capture.req_path}
-            <span class="ml-2 font-mono text-xs font-normal text-muted-foreground">{capture.req_path}</span>
+        <div class="flex flex-wrap items-center gap-2 pr-8">
+          <Dialog.Title class="text-base font-semibold">
+            抓包 <span class="font-mono">#{capture.id}</span>
+            {#if capture.req_path}
+              <span class="ml-2 font-mono text-xs font-normal text-muted-foreground">{capture.req_path}</span>
+            {/if}
+          </Dialog.Title>
+          {#if ondelete}
+            <div class="ml-auto flex items-center gap-2">
+              {#if deleteError}
+                <span class="text-sm text-destructive">{deleteError}</span>
+              {/if}
+              {#if confirmingDelete}
+                <span class="text-sm text-muted-foreground">确认删除此抓包？</span>
+                <Button variant="destructive" size="sm" onclick={confirmDelete} disabled={deleting}>
+                  {deleting ? "删除中..." : "删除"}
+                </Button>
+                <Button variant="outline" size="sm" onclick={() => (confirmingDelete = false)} disabled={deleting}>
+                  取消
+                </Button>
+              {:else}
+                <Button variant="outline" size="sm" onclick={() => (confirmingDelete = true)}>
+                  <Trash2 />
+                  删除
+                </Button>
+              {/if}
+            </div>
           {/if}
-        </Dialog.Title>
+        </div>
         {#if activity?.model && headerModel}
           <Dialog.Description class="mt-2 flex flex-wrap items-center gap-2 text-xs">
             <ModelStateBadge model={headerModel} size="sm" />
