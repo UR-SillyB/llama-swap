@@ -1,4 +1,4 @@
-import type { BuiltinMode, BuiltinModeId } from "./studioTypes";
+import { visiblePackParams, type BuiltinMode, type BuiltinModeId, type WorkflowPack } from "./studioTypes";
 
 export interface SubmitSource {
   file?: File | null;
@@ -140,27 +140,30 @@ export async function buildBuiltinFormData(
 
 /** 动态工作流包提交：仅提交当前变体可见的标量参数与已选文件。 */
 export function buildPackFormData(
-  pack: { params?: Array<{ name: string; type: string; label: string; required?: boolean; showOn?: string[] }>; revision?: string },
+  pack: WorkflowPack,
   variant: string,
   form: Record<string, string>,
-  packFiles: Record<string, File | null>,
+  files: Record<string, SubmitSource | null>,
   fail: (msg: string) => boolean,
 ): FormData | null {
   const fd = new FormData();
   fd.append("variant", variant);
   if (pack.revision) fd.append("revision", pack.revision);
-  for (const p of pack.params ?? []) {
-    if (p.showOn && p.showOn.length > 0 && !p.showOn.includes(variant)) continue;
+  for (const p of visiblePackParams(pack, variant)) {
     const v = form[p.name];
     if (p.type === "image" || p.type === "video") {
-      const f = packFiles[p.name];
-      if (f) fd.append(p.name, f);
+      const input = files[p.name];
+      if (input?.file) fd.append(p.name, input.file);
+      else if (p.type === "image" && input?.rel) fd.append(`${p.name}_rel`, input.rel);
       else if (p.required) {
         fail(`请选择${p.label}`);
         return null;
       }
-    } else if (v !== undefined && String(v).trim() !== "") {
+    } else if (v?.trim()) {
       fd.append(p.name, v);
+    } else if (p.required && p.default === undefined) {
+      fail(`请填写${p.label}`);
+      return null;
     }
   }
   return fd;

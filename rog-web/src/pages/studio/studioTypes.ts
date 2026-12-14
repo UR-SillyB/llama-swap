@@ -74,7 +74,7 @@ export const BUILTIN_MODES: Record<BuiltinModeId, BuiltinMode> = {
   inpaint: {
     id: "inpaint", label: "局部重绘 · 画笔", workshop: "edit", endpoint: "/api/jobs/inpaint",
     needsImage: true, needsMask: true, needsVideo: false, needsRefImage: true,
-    defaults: { prompt: "", engine: "qwen", quality: "fast", lora_strength: "0.48", auto_optimize: "false", seed: "" },
+    defaults: { prompt: "", engine: "qwen", quality: "fast", lora_strength: "0.35", mask_fill: "true", auto_optimize: "false", seed: "" },
   },
   remove: {
     id: "remove", label: "智能消除 · 画笔", workshop: "edit", endpoint: "/api/jobs/remove",
@@ -129,6 +129,18 @@ export function isPackMode(modeId: string): boolean {
 }
 export function packIdOf(modeId: string): string {
   return modeId.slice("pack:".length);
+}
+
+const PREFERRED_EDIT_PACKS: Record<string, string> = { edit: "k2-edit-v2", inpaint: "k2-inpaint" };
+
+export function packForMode(packs: WorkflowPack[], modeId: string): WorkflowPack | undefined {
+  if (isPackMode(modeId)) return packs.find((pack) => pack.id === packIdOf(modeId));
+  return packs.findLast((pack) => pack.mode === modeId)
+    ?? packs.find((pack) => pack.id === PREFERRED_EDIT_PACKS[modeId]);
+}
+
+export function builtinModeFor(modeId: string): BuiltinMode | null {
+  return BUILTIN_MODES[modeId.replace(/^legacy:/, "") as BuiltinModeId] ?? null;
 }
 
 // ---------- 动态工作流包 ----------
@@ -205,18 +217,23 @@ export function classifyPackToWorkshop(pack: WorkflowPack): WorkshopId {
   }
   if (pack.mode && pack.mode in MODE_WORKSHOP) return MODE_WORKSHOP[pack.mode];
   const text = `${pack.label ?? ""} ${pack.description ?? ""} ${pack.mode ?? ""}`;
-  if (STYLE_RE.test(text)) return "style";
   if (CONVERT_RE.test(text)) return "convert";
+  if (/重绘|修图|编辑|分割/.test(pack.label)) return "edit";
+  if (pack.group === "gen") return "create";
+  if (STYLE_RE.test(text)) return "style";
   const types = new Set((pack.params ?? []).map((p) => p.type));
   if (types.has("video")) return "style";
   if (types.has("image")) return "edit";
   return pack.group === "post" ? "style" : "create";
 }
 
+export function visiblePackParams(pack: WorkflowPack | null, variant: string): PackParam[] {
+  return (pack?.params ?? []).filter((param) => !param.showOn?.length || param.showOn.includes(variant));
+}
+
 export function packDefaultForm(pack: WorkflowPack, variantId: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const p of pack.params ?? []) {
-    if (p.showOn && p.showOn.length > 0 && !p.showOn.includes(variantId)) continue;
+  for (const p of visiblePackParams(pack, variantId)) {
     if (p.type === "image" || p.type === "video") continue;
     if (p.default !== undefined) out[p.name] = String(p.default);
   }

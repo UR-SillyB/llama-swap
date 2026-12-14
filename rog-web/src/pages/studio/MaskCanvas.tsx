@@ -37,6 +37,7 @@ export const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(function
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const maskRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const imgElRef = useRef<HTMLImageElement | null>(null);
   const strokesRef = useRef<Stroke[]>([]);
   const undoRef = useRef<Stroke[][]>([]);
@@ -51,13 +52,15 @@ export const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(function
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
     const mask = maskRef.current;
+    const overlay = overlayRef.current;
     const img = imgElRef.current;
-    if (!canvas || !mask || !img || !img.complete) return;
+    if (!canvas || !mask || !overlay || !img || !img.complete) return;
     const ctx = canvas.getContext("2d");
     const mctx = mask.getContext("2d");
-    if (!ctx || !mctx) return;
+    const octx = overlay.getContext("2d");
+    if (!ctx || !mctx || !octx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     mctx.clearRect(0, 0, mask.width, mask.height);
     for (const stroke of strokesRef.current) {
       if (stroke.points.length === 0) continue;
@@ -71,25 +74,21 @@ export const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(function
       mctx.lineJoin = "round";
       paintStroke(mctx, stroke);
       mctx.restore();
-      // 可见画布上的半透明笔迹（橡皮 strokes 不显示）
-      if (!stroke.erase) {
-        ctx.save();
-        ctx.globalAlpha = 0.55;
-        ctx.strokeStyle = `rgb(${strokeColor})`;
-        ctx.fillStyle = `rgb(${strokeColor})`;
-        ctx.lineWidth = stroke.size;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        paintStroke(ctx, stroke);
-        ctx.restore();
-      }
     }
+    octx.clearRect(0, 0, overlay.width, overlay.height);
+    octx.drawImage(mask, 0, 0);
+    octx.globalCompositeOperation = "source-in";
+    octx.fillStyle = `rgba(${strokeColor}, 0.55)`;
+    octx.fillRect(0, 0, overlay.width, overlay.height);
+    octx.globalCompositeOperation = "source-over";
+    ctx.drawImage(overlay, 0, 0);
     setStrokeCount(strokesRef.current.length);
   }, [strokeColor]);
 
   useEffect(() => {
     strokesRef.current = [];
     undoRef.current = [];
+    imgElRef.current = null;
     setImgSize(null);
     setStrokeCount(0);
     const img = new Image();
@@ -104,14 +103,16 @@ export const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(function
       canvas.width = w;
       canvas.height = h;
       if (!maskRef.current) maskRef.current = document.createElement("canvas");
+      if (!overlayRef.current) overlayRef.current = document.createElement("canvas");
       maskRef.current.width = w;
       maskRef.current.height = h;
+      overlayRef.current.width = w;
+      overlayRef.current.height = h;
       setImgSize({ w, h });
-      // 等 <img> 挂载完成后重绘
-      requestAnimationFrame(() => redraw());
     };
     img.src = srcUrl;
-  }, [srcUrl, redraw]);
+    return () => { img.onload = null; };
+  }, [srcUrl]);
 
   useEffect(() => {
     if (imgSize) redraw();
@@ -167,8 +168,8 @@ export const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(function
     exportMaskBlob: () =>
       new Promise<Blob | null>((resolve) => {
         const mask = maskRef.current;
-        const strokes = strokesRef.current.filter((s) => !s.erase && s.points.length > 0);
-        if (!mask || strokes.length === 0) {
+        const pixels = mask?.getContext("2d")?.getImageData(0, 0, mask.width, mask.height).data;
+        if (!mask || !pixels || !pixels.some((channel, index) => index % 4 === 3 && channel > 0)) {
           resolve(null);
           return;
         }
@@ -237,10 +238,10 @@ export const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(function
           {strokeCount > 0 ? `已涂 ${strokeCount} 笔 · 白色区域将被处理` : "在图上涂抹要处理的区域"}
         </span>
       </div>
-      <div className="relative rounded-xl border border-border bg-surface-sunken overflow-hidden">
+      <div className="relative rounded-xl border border-border bg-surface-sunken overflow-hidden flex items-center justify-center p-2">
         <canvas
           ref={canvasRef}
-          className="block w-full h-auto touch-none cursor-crosshair"
+          className="block max-h-[64vh] w-auto max-w-full h-auto touch-none cursor-crosshair rounded-lg"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -309,8 +310,8 @@ export function CompareSlider({ beforeUrl, afterUrl, beforeLabel = "原图", aft
       }}
     >
       <img src={beforeUrl} alt={beforeLabel} className="block w-full h-auto pointer-events-none" draggable={false} />
-      <div className="absolute inset-0 overflow-hidden pointer-events-none" style={{ clipPath: `inset(0 ${100 - pct}% 0 0)` }}>
-        <img src={afterUrl} alt={afterLabel} className="w-full h-full object-cover pointer-events-none" draggable={false} />
+      <div className="absolute inset-0 overflow-hidden bg-surface-sunken pointer-events-none" style={{ clipPath: `inset(0 ${100 - pct}% 0 0)` }}>
+        <img src={afterUrl} alt={afterLabel} className="w-full h-full object-contain pointer-events-none" draggable={false} />
       </div>
       <div className="absolute inset-y-0 pointer-events-none" style={{ left: `${pct}%` }}>
         <div className="h-full w-0.5 -translate-x-1/2 bg-white/90 shadow-[0_0_6px_rgba(0,0,0,0.4)]" />

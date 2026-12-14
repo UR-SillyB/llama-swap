@@ -28,6 +28,7 @@ export interface ParamPanelProps {
   form: Record<string, string>;
   setField: (key: string, value: string) => void;
   packFiles: Record<string, File | null>;
+  canvasFields: Array<string | undefined>;
   onPackFile: (name: string, file: File | null) => void;
   submitting: boolean;
   canSubmit: boolean;
@@ -36,7 +37,7 @@ export interface ParamPanelProps {
   onOptimizePrompt: () => void;
   optimizing: boolean;
   onOpenTemplates: () => void;
-  onOpenModels: () => void;
+  onOpenModels: (name?: string, family?: string) => void;
   catalog: CatalogData | null;
   refImageUrl?: string | null;
   onPickRefImage?: (file: File | null) => void;
@@ -91,7 +92,7 @@ export function ParamPanel(props: ParamPanelProps) {
             />
             <button
               type="button"
-              onClick={props.onOpenModels}
+              onClick={() => props.onOpenModels()}
               className="mt-2 w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-sunken px-3 py-2 text-[12px] hover:border-border-strong transition-colors"
             >
               <span className="truncate text-muted-foreground">
@@ -103,7 +104,7 @@ export function ParamPanel(props: ParamPanelProps) {
         )}
 
         {mode?.id === "arena" && (
-          <ArenaModels catalog={props.catalog} form={props.form} setField={props.setField} onOpenModels={props.onOpenModels} />
+            <ArenaModels catalog={props.catalog} form={props.form} setField={props.setField} onOpenModels={() => props.onOpenModels()} />
         )}
 
         {mode?.id === "edit" && (
@@ -161,6 +162,48 @@ export function ParamPanel(props: ParamPanelProps) {
               value={props.form.quality ?? "fast"}
               onChange={(v) => props.setField("quality", v)}
             />
+          </Section>
+        )}
+
+        {(mode?.id === "inpaint" || mode?.id === "remove") && (
+          <Section title={mode.id === "inpaint" ? "局部重绘控制" : "智能消除控制"}>
+            {mode.id === "inpaint" && (
+              <div className="mb-2.5">
+                <Pills
+                  label="重绘引擎"
+                  options={[
+                    { value: "qwen", label: "Qwen 2.1" },
+                    { value: "zimage", label: "Z-Image" },
+                  ]}
+                  value={props.form.engine ?? "qwen"}
+                  onChange={(v) => props.setField("engine", v)}
+                />
+              </div>
+            )}
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-subtle-foreground mb-1">
+                <span>{mode.id === "inpaint" ? "一致性 LoRA 强度（越低改动越明显）" : "消除 LoRA 强度"}</span>
+                <span className="tabular-nums font-mono">{props.form.lora_strength ?? (mode.id === "inpaint" ? "0.35" : "1.0")}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={mode.id === "inpaint" ? 1.2 : 1.5}
+                step={0.05}
+                value={props.form.lora_strength ?? (mode.id === "inpaint" ? "0.35" : "1.0")}
+                onChange={(e) => props.setField("lora_strength", e.target.value)}
+                className="w-full accent-[var(--primary)]"
+              />
+            </div>
+            <label className="mt-2 inline-flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={(props.form.mask_fill ?? "true") !== "false"}
+                onChange={(e) => props.setField("mask_fill", e.target.checked ? "true" : "false")}
+                className="h-3.5 w-3.5 accent-[var(--primary)]"
+              />
+              <span>遮罩区域预填充（擦除原有内容后再重绘）</span>
+            </label>
           </Section>
         )}
 
@@ -275,6 +318,9 @@ export function ParamPanel(props: ParamPanelProps) {
             setField={props.setField}
             packFiles={props.packFiles}
             onPackFile={props.onPackFile}
+            canvasFields={props.canvasFields}
+            onOpenModels={props.onOpenModels}
+            onOpenTemplates={props.onOpenTemplates}
           />
         )}
 

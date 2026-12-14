@@ -3,13 +3,14 @@ import { studioApi } from "@/lib/api";
 import type { MaskCanvasHandle } from "./MaskCanvas";
 import type { BuiltinMode, MediaItem, StudioJob, WorkflowPack } from "./studioTypes";
 import {
-  BUILTIN_MODES, gwFileUrl, isPackMode, packDefaultForm, packIdOf,
+  BUILTIN_MODES, builtinModeFor, gwFileUrl, packDefaultForm, packForMode, visiblePackParams,
 } from "./studioTypes";
 import {
   buildBuiltinFormData,
   buildPackFormData,
   validateSubmission,
   type SubmitContext,
+  type SubmitSource,
 } from "./studioSubmit";
 
 export type ToastFn = (toast: { type: "info" | "success" | "error"; title: string; description?: string }) => void;
@@ -17,15 +18,17 @@ export type ToastFn = (toast: { type: "info" | "success" | "error"; title: strin
 /** Studio 会话状态：表单、素材、作业轮询与提交逻辑。 */
 export function useStudioSession(opts: {
   packs: WorkflowPack[];
+  packsLoading: boolean;
   pushToast: ToastFn;
   refreshHistory: () => void;
   onModeTarget: (target: "edit" | "upscale" | "remove") => void;
 }) {
-  const { packs, pushToast, refreshHistory, onModeTarget } = opts;
+  const { packs, packsLoading, pushToast, refreshHistory, onModeTarget } = opts;
 
   const [modeId, setModeId] = useState("t2i");
   const [variant, setVariant] = useState("default");
   const [form, setForm] = useState<Record<string, string>>({ ...BUILTIN_MODES.t2i.defaults });
+  const [formPackId, setFormPackId] = useState<string>();
 
   const [source, setSource] = useState<{ file?: File | null; rel?: string | null; url: string; name: string } | null>(null);
   const [sourceVideo, setSourceVideo] = useState<File | null>(null);
@@ -40,8 +43,16 @@ export function useStudioSession(opts: {
   const [submitting, setSubmitting] = useState(false);
   const [optimizing, setOptimizing] = useState(false);
 
-  const pack = isPackMode(modeId) ? packs.find((p) => p.id === packIdOf(modeId)) ?? null : null;
-  const mode: BuiltinMode | null = pack ? null : BUILTIN_MODES[modeId as keyof typeof BUILTIN_MODES] ?? null;
+  const pack = packForMode(packs, modeId) ?? null;
+  const mode: BuiltinMode | null = pack ? null : builtinModeFor(modeId);
+  const packParams = visiblePackParams(pack, variant);
+  const brushMask = pack?.id === "k2-inpaint" ? packParams.find((p) => p.name === "mask") : undefined;
+  const primaryInput = packParams.find((p) => p.type === "image" && p !== brushMask)
+    ?? packParams.find((p) => p.type === "video");
+  const needsImage = primaryInput?.type === "image" || Boolean(mode?.needsImage);
+  const needsVideo = primaryInput?.type === "video" || Boolean(mode?.needsVideo);
+  const needsMask = Boolean(brushMask || mode?.needsMask);
+  const waitingForPack = packsLoading || pack?.id !== formPackId;
 
   const activeJob = useMemo(
     () => runIds.map((id) => jobs[id]).find((j) => j && j.status !== "completed" && j.status !== "error") ?? null,
@@ -57,13 +68,15 @@ export function useStudioSession(opts: {
   const setField = useCallback((key: string, value: string) => setForm((f) => ({ ...f, [key]: value })), []);
 
   const applyModeDefaults = useCallback(
-    (nextModeId: string, nextVariant = "default") => {
-      const p = isPackMode(nextModeId) ? packs.find((x) => x.id === packIdOf(nextModeId)) : null;
+    (nextModeId: string) => {
+      const p = packForMode(packs, nextModeId);
+      setFormPackId(p?.id);
       if (p) {
+        const nextVariant = p.variants[0].id;
         setVariant(nextVariant);
         setForm(packDefaultForm(p, nextVariant));
       } else {
-        const m = BUILTIN_MODES[nextModeId as keyof typeof BUILTIN_MODES];
+        const m = builtinModeFor(nextModeId);
         setVariant("default");
         setForm(m ? { ...m.defaults } : {});
       }
@@ -86,32 +99,53 @@ export function useStudioSession(opts: {
     [applyModeDefaults],
   );
 
+  useEffect(() => {
+    if (pack?.id !== formPackId) applyModeDefaults(modeId);
+  }, [pack, formPackId, modeId, applyModeDefaults]);
+
+  const onVariantChange = (nextVariant: string) => {
+    if (!pack || nextVariant === variant) return;
+    const shared = visiblePackParams(pack, nextVariant).filter((p) => packParams.includes(p));
+    setForm((current) => {
+      const next = packDefaultForm(pack, nextVariant);
+      for (const { name } of shared) if (name in current) next[name] = current[name];
+      return next;
+    });
+    setPackFiles((current) => Object.fromEntries(shared.filter((p) => p.name in current).map((p) => [p.name, current[p.name]])));
+    setVariant(nextVariant);
+    setRunIds([]);
+    setJobs({});
+    setDirectResults([]);
+    maskRef.current?.clear();
+  };
+
   // 作业轮询
   useEffect(() => {
     if (runIds.length === 0) return;
-    const pending = runIds.filter(
-      (id) => !jobs[id] || (jobs[id].status !== "completed" && jobs[id].status !== "error"),
-    );
-    if (pending.length === 0) return;
+    let pending = runIds;
     let cancelled = false;
+    let timer: number;
     const tick = async () => {
-      const snaps = await Promise.allSettled(pending.map((id) => studioApi.getJob(id)));
+      const ids = pending;
+      const snaps = await Promise.allSettled(ids.map((id) => studioApi.getJob(id)));
       if (cancelled) return;
-      setJobs((prev) => {
-        const next = { ...prev };
-        snaps.forEach((s, i) => {
-          if (s.status === "fulfilled") next[pending[i]] = s.value as unknown as StudioJob;
-        });
-        return next;
+      const updates: Record<string, StudioJob> = {};
+      pending = ids.filter((id, i) => {
+        const snap = snaps[i];
+        if (snap.status === "rejected") return true;
+        const job = snap.value as unknown as StudioJob;
+        updates[id] = job;
+        return job.status !== "completed" && job.status !== "error";
       });
+      setJobs((prev) => ({ ...prev, ...updates }));
+      if (pending.length > 0) timer = window.setTimeout(() => void tick(), 1600);
     };
     void tick();
-    const t = window.setInterval(() => void tick(), 1600);
     return () => {
       cancelled = true;
-      window.clearInterval(t);
+      window.clearTimeout(timer);
     };
-  }, [runIds, jobs]);
+  }, [runIds]);
 
   const allDone =
     runIds.length > 0 &&
@@ -140,14 +174,29 @@ export function useStudioSession(opts: {
   );
 
   const submit = useCallback(async () => {
-    if (submitting || activeJob) return;
+    if (submitting || activeJob || waitingForPack) return;
     setSubmitting(true);
     try {
       if (pack) {
-        const fd = buildPackFormData(pack, variant, form, packFiles, fail);
+        const inputs: Record<string, SubmitSource | null> = Object.fromEntries(
+          Object.entries(packFiles).map(([name, file]) => [name, { file }]),
+        );
+        if (primaryInput) {
+          inputs[primaryInput.name] = primaryInput.type === "image" ? source : { file: sourceVideo };
+        }
+        if (brushMask) {
+          if (!source) { fail("请先上传原图"); return; }
+          const blob = await submitContext.getMaskBlob();
+          if (!blob) { fail("请先用画笔涂抹要处理的区域"); return; }
+          inputs[brushMask.name] = { file: new File([blob], "mask.png", { type: "image/png" }) };
+        }
+        const fd = buildPackFormData(pack, variant, form, inputs, fail);
         if (!fd) return;
         const resp = (await studioApi.submitJob(`/api/jobs/pack/${encodeURIComponent(pack.id)}`, fd)) as unknown as StudioJob;
-        if (resp.job_id) setRunIds([resp.job_id]);
+        if (resp.job_id) {
+          setJobs({ [resp.job_id]: resp });
+          setRunIds([resp.job_id]);
+        }
         pushToast({ type: "success", title: "工作流包任务已提交", description: pack.label });
         return;
       }
@@ -175,6 +224,7 @@ export function useStudioSession(opts: {
         return;
       }
       const resp = (await studioApi.submitJob(mode.endpoint, fd)) as unknown as StudioJob & { job_ids?: string[] };
+      if (resp.job_id) setJobs({ [resp.job_id]: resp });
       if (Array.isArray(resp.job_ids) && resp.job_ids.length > 0) setRunIds(resp.job_ids);
       else if (resp.job_id) setRunIds([resp.job_id]);
       pushToast({ type: "success", title: "任务已提交", description: mode.label });
@@ -183,7 +233,7 @@ export function useStudioSession(opts: {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, activeJob, pack, variant, form, packFiles, mode, submitContext, fail, pushToast, refreshHistory]);
+  }, [submitting, activeJob, waitingForPack, pack, variant, form, packFiles, primaryInput, brushMask, source, sourceVideo, mode, submitContext, fail, pushToast, refreshHistory]);
 
   const optimizePrompt = useCallback(async () => {
     const prompt = (form.prompt ?? "").trim();
@@ -196,7 +246,7 @@ export function useStudioSession(opts: {
     try {
       const fd = new FormData();
       fd.append("prompt", prompt);
-      fd.append("mode", modeId);
+      fd.append("mode", mode?.id ?? modeId);
       if (source.file) fd.append("image", source.file);
       else if (source.rel) fd.append("image_refs", JSON.stringify([{ rel: source.rel }]));
       const resp = (await studioApi.optimizePrompt(fd)) as unknown as { optimized_prompt?: string };
@@ -209,7 +259,7 @@ export function useStudioSession(opts: {
     } finally {
       setOptimizing(false);
     }
-  }, [form.prompt, optimizing, source, modeId, pushToast, setField]);
+  }, [form.prompt, optimizing, source, mode, modeId, pushToast, setField]);
 
   /** 把历史/结果图加载为当前模式的输入素材。 */
   const loadAsSource = useCallback(
@@ -217,7 +267,7 @@ export function useStudioSession(opts: {
       setSource({
         rel: item.rel ?? null,
         file: null,
-        url: gwFileUrl(item.preview_url ?? item.url ?? item.rel),
+        url: item.rel ? studioApi.fileUrl(item.rel) : gwFileUrl(item.preview_url ?? item.url),
         name: item.filename ?? "图片",
       });
       setSourceVideo(null);
@@ -239,29 +289,36 @@ export function useStudioSession(opts: {
     [applyModeDefaults, onModeTarget, loadAsSource],
   );
 
+  const resetResults = useCallback(() => {
+    setDirectResults([]);
+    setRunIds([]);
+    setJobs({});
+  }, []);
+
   const clearCanvas = useCallback(() => {
     setSource(null);
     setSourceVideo(null);
     setRefImage(null);
     setConvertFiles([]);
-    setDirectResults([]);
-    setRunIds([]);
-    setJobs({});
+    setPackFiles({});
+    resetResults();
     maskRef.current?.clear();
-  }, []);
+  }, [resetResults]);
 
   const canSubmit = useMemo(() => {
-    if (submitting || activeJob) return false;
-    if (pack) return true;
+    if (submitting || activeJob || waitingForPack) return false;
+    if (pack) {
+      return !primaryInput?.required || (primaryInput.type === "image" ? Boolean(source) : Boolean(sourceVideo));
+    }
     if (!mode) return false;
     return validateSubmission(mode, form, submitContext) === null;
-  }, [submitting, activeJob, pack, mode, form, submitContext]);
+  }, [submitting, activeJob, waitingForPack, pack, primaryInput, source, sourceVideo, mode, form, submitContext]);
 
   return {
-    modeId, setModeId, variant, setVariant, form, setField, applyModeDefaults, onModeChange,
+    modeId, variant, onVariantChange, form, setField, onModeChange,
     source, setSource, sourceVideo, setSourceVideo, refImage, setRefImage,
     convertFiles, setConvertFiles, packFiles, setPackFiles, maskRef,
-    mode, pack, activeJob, results: shownResults, jobError,
-    submitting, optimizing, submit, optimizePrompt, sendToMode, loadAsSource, clearCanvas, canSubmit,
+    mode, pack, primaryInput, brushMask, needsImage, needsVideo, needsMask, activeJob, results: shownResults, jobError,
+    submitting, optimizing, submit, optimizePrompt, sendToMode, loadAsSource, resetResults, clearCanvas, canSubmit,
   };
 }

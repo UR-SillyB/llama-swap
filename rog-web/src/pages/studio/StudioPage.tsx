@@ -21,7 +21,7 @@ import { GuidesModal, ModelPickerModal, PromptTemplatesModal } from "./StudioMod
 import { useStudioData } from "./useStudioData";
 import { useStudioSession } from "./useStudioSession";
 import type { ModeOption, StudioView, WorkshopId } from "./studioTypes";
-import { WORKSHOPS, classifyPackToWorkshop, gwFileUrl, modelFileOf, workshopModes } from "./studioTypes";
+import { WORKSHOPS, classifyPackToWorkshop, gwFileUrl, modelFileOf, packForMode, workshopModes } from "./studioTypes";
 
 const WORKSHOP_ICONS: Record<WorkshopId, typeof Sparkles> = {
   create: Sparkles,
@@ -33,41 +33,44 @@ const WORKSHOP_ICONS: Record<WorkshopId, typeof Sparkles> = {
 export function StudioPage() {
   const pushToast = usePlatformStore((s) => s.pushToast);
   const {
-    status, packs, catalog, history, templates, guides, historyLoading,
+    status, packs, packsLoading, catalog, history, templates, guides, historyLoading,
     refreshStatus, refreshHistory, loadTemplates, loadGuides,
   } = useStudioData();
 
   const [view, setView] = useState<StudioView>("create");
   const [freeing, setFreeing] = useState(false);
   const [modal, setModal] = useState<null | "models" | "templates" | "guides">(null);
+  const [modelField, setModelField] = useState<{ name: string; family?: string }>({ name: "model" });
 
   const onModeTarget = useCallback((target: "edit" | "upscale" | "remove") => {
     setView(target === "upscale" ? "style" : "edit");
   }, []);
 
-  const s = useStudioSession({ packs, pushToast, refreshHistory, onModeTarget });
+  const s = useStudioSession({ packs, packsLoading, pushToast, refreshHistory, onModeTarget });
+  const { modeId, onModeChange } = s;
 
   const workshop = view === "gallery" ? "create" : view;
   const modeOptions: ModeOption[] = useMemo(() => {
-    const builtin = workshopModes(workshop).map((m) => ({ id: m.id, label: m.label }));
+    const claimed = new Set<string>();
+    const builtin = workshopModes(workshop).flatMap((m): ModeOption[] => {
+      const pack = packForMode(packs, m.id);
+      if (!pack) return [{ id: m.id, label: m.label }];
+      claimed.add(pack.id);
+      const entry = { id: m.id, label: pack.label, pack };
+      if (m.id === "edit") return [entry, { id: "legacy:edit", label: "Qwen 指令修图" }];
+      if (m.id === "inpaint") return [entry, { id: "legacy:inpaint", label: "Qwen / Z-Image 局部重绘" }];
+      return [entry];
+    });
     const dynamic = packs
-      .filter((p) => classifyPackToWorkshop(p) === workshop)
+      .filter((p) => !claimed.has(p.id) && classifyPackToWorkshop(p) === workshop)
       .map((p) => ({ id: `pack:${p.id}`, label: p.label, pack: p }));
     return [...builtin, ...dynamic];
   }, [workshop, packs]);
 
   useEffect(() => {
-    if (view === "gallery") return;
-    s.setModeId((cur) => {
-      const inWorkshop =
-        workshopModes(workshop).some((m) => m.id === cur) ||
-        packs.some((p) => `pack:${p.id}` === cur && classifyPackToWorkshop(p) === workshop);
-      if (inWorkshop) return cur;
-      const first = workshopModes(workshop)[0];
-      return first ? first.id : cur;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, packs, workshop]);
+    if (view === "gallery" || modeOptions.some((o) => o.id === modeId)) return;
+    if (modeOptions[0]) onModeChange(modeOptions[0].id);
+  }, [view, modeId, modeOptions, onModeChange]);
 
   const freeVram = async () => {
     const models = (status?.active_gpu_models ?? []).filter((id) => !/-gateway$/i.test(id));
@@ -160,7 +163,7 @@ export function StudioPage() {
   );
 
   return (
-    <div className="flex-1 flex flex-col md:flex-row min-h-0">
+    <div className="flex-1 flex flex-col md:flex-row min-h-0 lg:flex-none lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden">
       <SpaceSidebar title="图像与视频" items={sidebarItems} footer={sidebarFooter} />
 
       <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0 p-3 sm:p-4 max-w-[1680px]">
@@ -177,7 +180,10 @@ export function StudioPage() {
               modeId={s.modeId}
               modeOptions={modeOptions}
               onModeChange={s.onModeChange}
-              mode={s.mode}
+              needsImage={s.needsImage}
+              needsVideo={s.needsVideo}
+              needsMask={s.needsMask}
+              compare={s.pack?.compare ?? s.needsImage}
               activeJob={s.activeJob}
               results={s.results}
               jobError={s.jobError}
@@ -186,10 +192,12 @@ export function StudioPage() {
               onPickImage={(file) => {
                 s.setSource({ file, url: URL.createObjectURL(file), name: file.name });
                 s.setSourceVideo(null);
+                s.resetResults();
               }}
               onPickVideo={(file) => {
                 s.setSourceVideo(file);
                 s.setSource(null);
+                s.resetResults();
               }}
               onPickMany={(files) => s.setConvertFiles(files)}
               maskRef={s.maskRef}
@@ -197,13 +205,14 @@ export function StudioPage() {
               onFilmstripSelect={(item) => {
                 if (s.mode?.id === "convert") {
                   pushToast({ type: "info", title: "批量转换请使用拖拽或上传添加文件", description: item.filename });
-                } else if (s.mode?.needsImage) {
+                } else if (s.needsImage && item.kind !== "video") {
                   s.loadAsSource(item);
                 } else {
                   pushToast({ type: "info", title: "当前模式无需图片输入", description: item.filename });
                 }
               }}
               onClear={s.clearCanvas}
+              onRepaintMask={s.resetResults}
               onSendTo={(target) => {
                 const first = s.results[0];
                 if (first?.rel) s.sendToMode(first, target);
@@ -216,13 +225,11 @@ export function StudioPage() {
                 mode={s.mode}
                 pack={s.pack}
                 variant={s.variant}
-                onVariantChange={(v) => {
-                  s.setVariant(v);
-                  if (s.pack) s.applyModeDefaults(s.modeId, v);
-                }}
+                onVariantChange={s.onVariantChange}
                 form={s.form}
                 setField={s.setField}
                 packFiles={s.packFiles}
+                canvasFields={[s.primaryInput?.name, s.brushMask?.name]}
                 onPackFile={(name, file) => s.setPackFiles((p) => ({ ...p, [name]: file }))}
                 submitting={s.submitting}
                 canSubmit={s.canSubmit}
@@ -234,7 +241,10 @@ export function StudioPage() {
                   loadTemplates();
                   setModal("templates");
                 }}
-                onOpenModels={() => setModal("models")}
+                onOpenModels={(name = "model", family) => {
+                  setModelField({ name, family });
+                  setModal("models");
+                }}
                 catalog={catalog}
                 refImageUrl={s.refImage?.url ?? null}
                 onPickRefImage={(file) => s.setRefImage(file ? { file, url: URL.createObjectURL(file), name: file.name } : null)}
@@ -248,13 +258,13 @@ export function StudioPage() {
         open={modal === "models"}
         onClose={() => setModal(null)}
         catalog={catalog}
-        families={s.modeId === "t2i" || s.modeId === "arena" ? ["krea2", "moss"] : undefined}
+        families={modelField.family ? [modelField.family] : s.modeId === "t2i" || s.modeId === "arena" ? ["krea2", "moss"] : undefined}
         onPick={(m) => {
-          if (s.modeId === "t2i") {
+          if (s.mode?.id === "t2i") {
             if (m.family === "moss") s.setField("engine", "moss");
             else if (m.family === "krea2") s.setField("engine", "krea2");
           }
-          s.setField("model", modelFileOf(m));
+          s.setField(modelField.name, modelFileOf(m));
         }}
       />
       <PromptTemplatesModal
@@ -263,7 +273,7 @@ export function StudioPage() {
         templates={templates}
         onPick={(text) => s.setField("prompt", text)}
       />
-      <GuidesModal open={modal === "guides"} onClose={() => setModal(null)} guides={guides} initialKey={s.modeId} />
+      <GuidesModal open={modal === "guides"} onClose={() => setModal(null)} guides={guides} initialKey={s.pack?.mode ?? s.mode?.id ?? s.modeId} />
     </div>
   );
 }

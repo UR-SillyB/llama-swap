@@ -70,11 +70,37 @@ export function GalleryView({ items, loading, onRefresh, onSendTo }: GalleryView
     setDeleting(true);
     try {
       const res = await studioApi.deleteHistoryBatch(Array.from(selected));
-      pushToast({ type: "success", title: `已删除 ${res.count ?? selected.size} 个文件` });
-      setSelected(new Set());
-      onRefresh();
+      const count = res.count ?? 0;
+      if (count === 0 && res.failed?.length) {
+        pushToast({ type: "error", title: "删除失败", description: res.failed[0].detail });
+      } else {
+        pushToast({ type: "success", title: `已删除 ${count} 个文件` });
+        setSelected(new Set());
+        onRefresh();
+      }
     } catch (err) {
       pushToast({ type: "error", title: "批量删除失败", description: (err as Error).message });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const deleteOne = async (item: HistoryItem) => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await studioApi.deleteHistoryItem(item.rel);
+      setSelected((prev) => {
+        if (!prev.has(item.rel)) return prev;
+        const next = new Set(prev);
+        next.delete(item.rel);
+        return next;
+      });
+      if (lightbox?.rel === item.rel) setLightbox(null);
+      pushToast({ type: "success", title: "已删除", description: item.filename });
+      onRefresh();
+    } catch (err) {
+      pushToast({ type: "error", title: "删除失败", description: (err as Error).message });
     } finally {
       setDeleting(false);
     }
@@ -209,11 +235,23 @@ export function GalleryView({ items, loading, onRefresh, onSendTo }: GalleryView
                       <button type="button" onClick={() => onSendTo(item, "edit")} className="rounded-md bg-black/55 p-1.5 text-white hover:bg-black/75 transition-colors" title="发送到修图">
                         <WandSparkles className="h-3.5 w-3.5" />
                       </button>
-                      <button type="button" onClick={() => onSendTo(item, "upscale")} className="rounded-md bg-black/55 p-1.5 text-white hover:bg-black/75 transition-colors" title="发送到放大">
+                      <button type="button" onClick={() => onSendTo(item, "upscale")} className="rounded-md bg-black/55 p-1.5 text-white hover:bg-black/75 transition-colors cursor-pointer" title="发送到放大">
                         <ZoomIn className="h-3.5 w-3.5" />
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void deleteOne(item);
+                    }}
+                    className="rounded-md bg-black/55 p-1.5 text-white hover:bg-destructive transition-colors cursor-pointer disabled:opacity-50"
+                    title="删除"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             );
@@ -242,7 +280,16 @@ export function GalleryView({ items, loading, onRefresh, onSendTo }: GalleryView
                 <a href={downloadHref(lightbox)} className="rounded-lg bg-white/15 p-1.5 hover:bg-white/25 transition-colors" title="下载原图">
                   <Download className="h-4 w-4 text-white" />
                 </a>
-                <button type="button" onClick={() => setLightbox(null)} className="rounded-lg bg-white/15 p-1.5 hover:bg-white/25 transition-colors" aria-label="关闭">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void deleteOne(lightbox)}
+                  className="rounded-lg bg-white/15 p-1.5 hover:bg-destructive transition-colors cursor-pointer disabled:opacity-50"
+                  title="删除"
+                >
+                  <Trash2 className="h-4 w-4 text-white" />
+                </button>
+                <button type="button" onClick={() => setLightbox(null)} className="rounded-lg bg-white/15 p-1.5 hover:bg-white/25 transition-colors cursor-pointer" aria-label="关闭">
                   <X className="h-4 w-4 text-white" />
                 </button>
               </div>

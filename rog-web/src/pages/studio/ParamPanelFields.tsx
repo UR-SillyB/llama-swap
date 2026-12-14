@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, Dice5, ImagePlus, Settings2, X } from "lucide-react";
 import { cn } from "@/lib/format";
 import type { BuiltinMode, CatalogData, PackParam, WorkflowPack } from "./studioTypes";
-import { modelFileOf } from "./studioTypes";
+import { modelFileOf, visiblePackParams } from "./studioTypes";
 import { FilePicker, NumField, Pills, Section } from "./ParamControls";
 
 export function ConvertSection({ form, setField }: { form: Record<string, string>; setField: (k: string, v: string) => void }) {
@@ -190,7 +190,7 @@ export function PackVariantSection({
 }
 
 export function PackParamsSection({
-  pack, variant, form, setField, packFiles, onPackFile,
+  pack, variant, form, setField, packFiles, onPackFile, canvasFields, onOpenModels, onOpenTemplates,
 }: {
   pack: WorkflowPack;
   variant: string;
@@ -198,24 +198,30 @@ export function PackParamsSection({
   setField: (k: string, v: string) => void;
   packFiles: Record<string, File | null>;
   onPackFile: (name: string, file: File | null) => void;
+  canvasFields: Array<string | undefined>;
+  onOpenModels: (name: string, family?: string) => void;
+  onOpenTemplates: () => void;
 }) {
-  const visible = (pack.params ?? []).filter((p) => !p.showOn || p.showOn.length === 0 || p.showOn.includes(variant));
+  const visible = visiblePackParams(pack, variant).filter((p) => !canvasFields.includes(p.name));
   const basics = visible.filter((p) => !p.advanced);
   const advanced = visible.filter((p) => p.advanced);
+  const renderField = (p: PackParam) => (
+    <PackField
+      key={p.name}
+      p={p}
+      value={form[p.name] ?? ""}
+      file={packFiles[p.name] ?? null}
+      onChange={(v) => setField(p.name, v)}
+      onFile={(f) => onPackFile(p.name, f)}
+      onOpenModels={() => onOpenModels(p.name, p.family)}
+      onOpenTemplates={onOpenTemplates}
+    />
+  );
   return (
     <>
       <Section title="参数">
         <div className="space-y-2.5">
-          {basics.map((p) => (
-            <PackField
-              key={p.name}
-              p={p}
-              value={form[p.name] ?? ""}
-              file={packFiles[p.name] ?? null}
-              onChange={(v) => setField(p.name, v)}
-              onFile={(f) => onPackFile(p.name, f)}
-            />
-          ))}
+          {basics.map(renderField)}
         </div>
       </Section>
       {advanced.length > 0 && (
@@ -224,16 +230,7 @@ export function PackParamsSection({
             高级参数（{advanced.length}）
           </summary>
           <div className="px-3 pb-3 space-y-2.5">
-            {advanced.map((p) => (
-              <PackField
-                key={p.name}
-                p={p}
-                value={form[p.name] ?? ""}
-                file={packFiles[p.name] ?? null}
-                onChange={(v) => setField(p.name, v)}
-                onFile={(f) => onPackFile(p.name, f)}
-              />
-            ))}
+            {advanced.map(renderField)}
           </div>
         </details>
       )}
@@ -242,13 +239,15 @@ export function PackParamsSection({
 }
 
 function PackField({
-  p, value, file, onChange, onFile,
+  p, value, file, onChange, onFile, onOpenModels, onOpenTemplates,
 }: {
   p: PackParam;
   value: string;
   file: File | null;
   onChange: (v: string) => void;
   onFile: (f: File | null) => void;
+  onOpenModels: () => void;
+  onOpenTemplates: () => void;
 }) {
   return (
     <div>
@@ -258,6 +257,12 @@ function PackField({
           {p.required && <span className="text-destructive ml-0.5">*</span>}
         </span>
         {p.hint && <span className="text-[10px] text-placeholder truncate">{p.hint}</span>}
+        {p.type === "model" && (
+          <button type="button" onClick={onOpenModels} className="ml-auto text-[11px] text-primary">选择模型</button>
+        )}
+        {p.type === "prompt" && p.name === "prompt" && (
+          <button type="button" onClick={onOpenTemplates} className="ml-auto text-[11px] text-primary">模板库</button>
+        )}
       </div>
       {(p.type === "prompt" || p.type === "text") && (
         <textarea
@@ -287,6 +292,7 @@ function PackField({
           onChange={(e) => onChange(e.target.value)}
           className="w-full rounded-lg border border-border bg-surface-sunken px-2.5 py-1.5 text-[12px] focus:outline-none focus:ring-2 focus:ring-ring/40"
         >
+          {p.default === undefined && <option value="">使用工作流默认值</option>}
           {(p.options ?? []).map((o, i) => (
             <option key={i} value={String(o.value ?? (o as unknown as { label: string }).label)}>
               {o.label ?? String(o.value)}

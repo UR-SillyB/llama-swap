@@ -34,7 +34,10 @@ interface StudioCanvasProps {
   modeId: string;
   modeOptions: ModeOption[];
   onModeChange: (id: string) => void;
-  mode: BuiltinModeLike | null;
+  needsImage: boolean;
+  needsVideo: boolean;
+  needsMask: boolean;
+  compare: boolean;
   activeJob: StudioJob | null;
   results: MediaItem[];
   jobError: string | null;
@@ -47,25 +50,19 @@ interface StudioCanvasProps {
   filmstrip: HistoryItem[];
   onFilmstripSelect: (item: HistoryItem) => void;
   onClear: () => void;
+  onRepaintMask?: () => void;
   onSendTo: (target: "edit" | "upscale" | "remove") => void;
   onDownload: (item: MediaItem) => void;
 }
 
-interface BuiltinModeLike {
-  id: string;
-  needsImage: boolean;
-  needsMask: boolean;
-  needsVideo: boolean;
-}
-
 export function StudioCanvas(props: StudioCanvasProps) {
-  const { mode, activeJob, results } = props;
+  const { needsImage, needsVideo, needsMask, activeJob, results } = props;
   const [compareOn, setCompareOn] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const running = Boolean(activeJob);
-  const maskMode = Boolean(mode?.needsMask) && Boolean(props.source);
+  const maskMode = needsMask && Boolean(props.source);
   const isConvert = props.modeId === "convert";
   const multiOutput = results.length > 1 || props.modeId === "arena";
   const firstResult = results[0];
@@ -74,11 +71,19 @@ export function StudioCanvas(props: StudioCanvasProps) {
   const onDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
+    if (running) return;
     const files = Array.from(e.dataTransfer.files);
-    if (files.length === 0) return;
     if (isConvert) props.onPickMany(files.filter((f) => f.type.startsWith("image/")));
-    else if (mode?.needsVideo) props.onPickVideo(files.find((f) => f.type.startsWith("video/")) ?? files[0]);
-    else props.onPickImage(files.find((f) => f.type.startsWith("image/")) ?? files[0]);
+    else selectFile(files);
+  };
+
+  const selectFile = (files: File[]) => {
+    if (!needsVideo && !needsImage) return;
+    const file = files.find((f) => f.type.startsWith(needsVideo ? "video/" : "image/"));
+    if (!file) return;
+    setCompareOn(false);
+    if (needsVideo) props.onPickVideo(file);
+    else props.onPickImage(file);
   };
 
   return (
@@ -124,7 +129,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 {props.jobError}
               </p>
             )}
-            {compareOn && props.source && firstResult ? (
+            {compareOn && props.compare && props.source && !firstIsVideo && !multiOutput ? (
               <CompareSlider
                 beforeUrl={props.source.url}
                 afterUrl={mediaPreviewUrl(firstResult)}
@@ -142,10 +147,16 @@ export function StudioCanvas(props: StudioCanvasProps) {
               <img src={mediaPreviewUrl(firstResult)} alt={firstResult.filename ?? "生成结果"} className="w-full max-h-[62vh] object-contain rounded-xl mx-auto" />
             )}
             <div className="sticky bottom-0 flex items-center gap-1.5 flex-wrap rounded-xl border border-border bg-card/95 backdrop-blur px-2.5 py-2 shadow-sm">
-              {props.source && !firstIsVideo && (
+              {props.compare && props.source && !firstIsVideo && !multiOutput && (
                 <ToolButton onClick={() => setCompareOn((v) => !v)} active={compareOn}>
                   <ArrowLeftRight className="h-3.5 w-3.5" />
                   对比原图
+                </ToolButton>
+              )}
+              {needsMask && props.source && props.onRepaintMask && (
+                <ToolButton onClick={props.onRepaintMask}>
+                  <Eraser className="h-3.5 w-3.5" />
+                  重新涂抹
                 </ToolButton>
               )}
               <ToolButton onClick={() => props.onDownload(firstResult)}>
@@ -193,41 +204,42 @@ export function StudioCanvas(props: StudioCanvasProps) {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
             <div className="h-12 w-12 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
-              {mode?.needsVideo ? <Film className="h-6 w-6" /> : <ImageIcon className="h-6 w-6" />}
+              {needsVideo ? <Film className="h-6 w-6" /> : <ImageIcon className="h-6 w-6" />}
             </div>
-            {mode && !mode.needsImage && !mode.needsVideo && !isConvert ? (
+            {needsImage && props.source && !isConvert ? (
+              <img src={props.source.url} alt={props.source.name} className="max-h-[42vh] max-w-full object-contain rounded-xl" />
+            ) : !needsImage && !needsVideo && !isConvert ? (
               <p className="text-[13px] text-muted-foreground max-w-sm">
-                此模式无需图片素材，在右侧填写提示词后点击「开始生成」即可。也可以拖入图片作为参考。
+                填写右侧参数后点击「开始生成」。
               </p>
             ) : (
               <p className="text-[13px] text-muted-foreground">
                 {isConvert
                   ? "拖入多张图片，或点击选择文件进行批量转换"
-                  : mode?.needsVideo
+                  : needsVideo
                     ? "拖入视频文件，或点击选择视频"
                     : "拖入图片，或点击选择图片"}
               </p>
             )}
-            <button
+            {(needsImage || needsVideo || isConvert) && <button
               type="button"
               onClick={() => inputRef.current?.click()}
               className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-[13px] font-medium text-primary-foreground hover:bg-primary-hover transition-colors"
             >
               <Upload className="h-4 w-4" />
-              上传图片
-            </button>
+              {needsVideo ? (props.sourceVideo ? "更换视频" : "上传视频") : (props.source ? "更换原图" : "上传图片")}
+            </button>}
             <input
               ref={inputRef}
               type="file"
               className="hidden"
-              accept={mode?.needsVideo ? "video/*" : "image/*"}
+              accept={needsVideo ? "video/*" : "image/*"}
               multiple={isConvert}
               onChange={(e) => {
                 const files = Array.from(e.target.files ?? []);
                 if (files.length === 0) return;
                 if (isConvert) props.onPickMany(files);
-                else if (mode?.needsVideo) props.onPickVideo(files[0]);
-                else props.onPickImage(files[0]);
+                else selectFile(files);
                 e.target.value = "";
               }}
             />

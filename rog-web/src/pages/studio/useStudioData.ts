@@ -13,6 +13,7 @@ import type {
 export function useStudioData() {
   const [status, setStatus] = useState<GatewayStatus | null>(null);
   const [packs, setPacks] = useState<WorkflowPack[]>([]);
+  const [packsLoading, setPacksLoading] = useState(true);
   const [catalog, setCatalog] = useState<CatalogData | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
@@ -42,7 +43,8 @@ export function useStudioData() {
     studioApi
       .getWorkflowPacks()
       .then((r) => setPacks(((r.packs ?? []) as unknown[]) as WorkflowPack[]))
-      .catch(() => setPacks([]));
+      .catch(() => setPacks([]))
+      .finally(() => setPacksLoading(false));
     const t = window.setInterval(refreshStatus, 15000);
     return () => window.clearInterval(t);
   }, [refreshStatus, refreshHistory]);
@@ -64,7 +66,7 @@ export function useStudioData() {
   }, [guides]);
 
   return {
-    status, packs, catalog, history, templates, guides, historyLoading,
+    status, packs, packsLoading, catalog, history, templates, guides, historyLoading,
     refreshStatus, refreshHistory, loadTemplates, loadGuides,
   };
 }

@@ -151,12 +151,19 @@ export const studioApi = {
     fetchJson<Record<string, unknown>>(`${IMAGE_GW}/api/workflow-dependencies/${encodeURIComponent(mode)}`),
   getHistory: (limit = 120) =>
     fetchJson<{ items: Array<Record<string, unknown>>; total?: number }>(`${IMAGE_GW}/api/history?limit=${limit}`),
-  deleteHistoryBatch: (paths: string[]) =>
-    fetchJson<Record<string, unknown>>(`${IMAGE_GW}/api/history/delete`, {
+  deleteHistoryBatch: (rels: string[]) =>
+    fetchJson<{ deleted?: string[]; failed?: Array<{ rel: string; detail: string }>; count?: number }>(`${IMAGE_GW}/api/history/delete`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ paths }),
+      body: JSON.stringify({ rels }),
     }),
+  deleteHistoryItem: (rel: string) => {
+    const clean = rel.replace(/^\/+/, "");
+    const encoded = clean.split("/").map(encodeURIComponent).join("/");
+    return fetchJson<{ deleted?: string[]; count?: number }>(`${IMAGE_GW}/api/history/${encoded}`, {
+      method: "DELETE",
+    });
+  },
   getJobs: () => fetchJson<{ jobs: Array<Record<string, unknown>> }>(`${IMAGE_GW}/api/jobs`),
   getJob: (id: string) => fetchJson<Record<string, unknown>>(`${IMAGE_GW}/api/jobs/${encodeURIComponent(id)}`),
   optimizePrompt: (form: FormData) =>
